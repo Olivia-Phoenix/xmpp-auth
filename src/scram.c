@@ -59,7 +59,7 @@ xa_status xa__scram_derive(const char *prepared_password, xa_scram_mech mech,
         memset(client_key, 0, sizeof(client_key));
     }
 
-    if (err != NULL && err->code != XA_OK) xa_error_clear(err);
+    if (err != NULL) xa_error_clear(err);
     return XA_OK;
 }
 
