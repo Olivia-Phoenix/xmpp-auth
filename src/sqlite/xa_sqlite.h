@@ -7,9 +7,13 @@
 #include "xmpp_auth.h"
 #include "xmpp_auth_sqlite.h"
 
-/* Internal SQLite store port. Callers hold db->mu around work on a handle;
- * xa__tx_* helpers do not lock and xa__tx_begin issues BEGIN IMMEDIATE. */
+/* Internal SQLite store port. xa__db_lock/xa__db_unlock take db->mu around
+ * work on a handle; xa__tx_* helpers do not lock, xa__tx_begin issues
+ * BEGIN IMMEDIATE and xa__tx_begin_read issues a deferred BEGIN. */
+void xa__db_lock(xa_db *db);
+void xa__db_unlock(xa_db *db);
 xa_status xa__tx_begin(xa_db *db, xa_error *err);
+xa_status xa__tx_begin_read(xa_db *db, xa_error *err);
 xa_status xa__tx_commit(xa_db *db, xa_error *err);
 void xa__tx_rollback(xa_db *db);
 xa_status xa__bump_version(xa_db *db, xa_error *err);

@@ -2,7 +2,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "db_internal.h"
 #include "internal.h"
 #include "policy.h"
 #include "sqlite/xa_sqlite.h"
@@ -18,10 +17,6 @@ struct xa_policy {
     xa__store_overlay *overlays;
     size_t overlay_count;
 };
-
-static int exec_simple(xa_db *db, const char *sql) {
-    return sqlite3_exec(db->conn, sql, NULL, NULL, NULL) == SQLITE_OK;
-}
 
 static const xa_grant_info *find_grant(const char *name) {
     for (size_t i = 0; i < xa_grant_count(); i++) {
@@ -71,8 +66,7 @@ xa_status xa__policy_compile(xa_db *db, const char *bare_jid, xa_policy **out, x
     xa_status status;
 
     if (out != NULL) *out = NULL;
-    if (db == NULL || db->conn == NULL || bare_jid == NULL ||
-        bare_jid[0] == '\0' || out == NULL) {
+    if (db == NULL || bare_jid == NULL || bare_jid[0] == '\0' || out == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "database, bare JID and out are required");
         return XA_INVALID_ARGUMENT;
     }
@@ -151,28 +145,28 @@ xa_status xa_policy_open(xa_db *db, const char *bare_jid, xa_policy **out, xa_er
 
     if (err != NULL) xa_error_clear(err);
     if (out != NULL) *out = NULL;
-    if (db == NULL || db->conn == NULL || bare_jid == NULL ||
-        bare_jid[0] == '\0' || out == NULL) {
+    if (db == NULL || bare_jid == NULL || bare_jid[0] == '\0' || out == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "database, bare JID and out are required");
         return XA_INVALID_ARGUMENT;
     }
 
-    xa_mutex_lock(&db->mu);
-    if (!exec_simple(db, "BEGIN")) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
-        xa_mutex_unlock(&db->mu);
+    xa__db_lock(db);
+    status = xa__tx_begin_read(db, err);
+    if (status != XA_OK) {
+        xa__db_unlock(db);
         return status;
     }
     status = xa__policy_compile(db, bare_jid, out, err);
     if (status != XA_OK) {
-        (void)exec_simple(db, "ROLLBACK");
-    } else if (!exec_simple(db, "COMMIT")) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
-        (void)exec_simple(db, "ROLLBACK");
-        xa_policy_free(*out);
-        *out = NULL;
+        xa__tx_rollback(db);
+    } else {
+        status = xa__tx_commit(db, err);
+        if (status != XA_OK) {
+            xa_policy_free(*out);
+            *out = NULL;
+        }
     }
-    xa_mutex_unlock(&db->mu);
+    xa__db_unlock(db);
     return status;
 }
 

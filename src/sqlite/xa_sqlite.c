@@ -243,6 +243,24 @@ xa_status xa__tx_begin(xa_db *db, xa_error *err) {
     return XA_OK;
 }
 
+void xa__db_lock(xa_db *db) {
+    if (db != NULL) xa_mutex_lock(&db->mu);
+}
+
+void xa__db_unlock(xa_db *db) {
+    if (db != NULL) xa_mutex_unlock(&db->mu);
+}
+
+xa_status xa__tx_begin_read(xa_db *db, xa_error *err) {
+    if (db == NULL || db->conn == NULL) {
+        xa__seterr(err, XA_INVALID_ARGUMENT, "database handle is NULL");
+        return XA_INVALID_ARGUMENT;
+    }
+    if (!exec_ok(db->conn, "BEGIN"))
+        return xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+    return XA_OK;
+}
+
 xa_status xa__tx_commit(xa_db *db, xa_error *err) {
     if (db == NULL || db->conn == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "database handle is NULL");
