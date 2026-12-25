@@ -365,6 +365,11 @@ static xa_status account_set_state(xa_db *db, const char *actor, const char *jid
     status = xa__store_account_set_state(db, target_id, active,
                                          active ? 0 : now_ms, err);
     if (status != XA_OK) goto rollback;
+    if (!active) {
+        status = xa__store_activation_revoke_pending(db, target_id, now_ms,
+                                                     actor_jid, err);
+        if (status != XA_OK) goto rollback;
+    }
     status = xa__bump_version(db, err);
     if (status != XA_OK) goto rollback;
     status = xa__audit(db, now_ms, actor_jid,
@@ -477,6 +482,9 @@ xa_status xa_account_set_password(xa_db *db, const char *actor, const char *jid,
     if (status != XA_OK) goto rollback;
     status = xa__store_password(db, target_id, prepared_password, err);
     if (status != XA_OK) goto rollback;
+    status = xa__store_activation_revoke_pending(db, target_id, now_ms,
+                                                 actor_jid, err);
+    if (status != XA_OK) goto rollback;
     status = xa__bump_version(db, err);
     if (status != XA_OK) goto rollback;
     status = xa__audit(db, now_ms, actor_jid, "account.password.set", canon, NULL,
@@ -518,6 +526,9 @@ xa_status xa_account_change_password(xa_db *db, const char *actor,
     status = xa__account_id_by_jid(db, actor_jid, &account_id, err);
     if (status != XA_OK) goto rollback;
     status = xa__store_password(db, account_id, prepared_new_password, err);
+    if (status != XA_OK) goto rollback;
+    status = xa__store_activation_revoke_pending(db, account_id, now_ms,
+                                                 actor_jid, err);
     if (status != XA_OK) goto rollback;
     status = xa__bump_version(db, err);
     if (status != XA_OK) goto rollback;

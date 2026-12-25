@@ -1298,8 +1298,9 @@ static int case_activation(void) {
     xa_invitation_list_free(items, count);
     items = NULL;
 
-    /* Disabled accounts cannot redeem; failed attempts leave the token
-     * pending. */
+    /* Disabling revokes a pending activation token; re-enable does not revive
+     * it. A token issued while disabled cannot redeem and leaves the account
+     * unchanged. */
     xa_error_clear(&err);
     T_ASSERT(xa_activation_issue(db, "admin@d.example", "dave@d.example", 0,
                                  4000, token4, &err) == XA_OK);
@@ -1309,7 +1310,28 @@ static int case_activation(void) {
     version = xa_fx_int(path, "SELECT version FROM policy_version");
     audit_count = xa_fx_int(path, "SELECT COUNT(*) FROM audit");
     xa_error_clear(&err);
-    T_ASSERT(xa_activation_redeem(db, token4, "pw", 4200, &err) == XA_DISABLED);
+    T_ASSERT(xa_activation_redeem(db, token4, "pw", 4200, &err) ==
+             XA_NOT_FOUND);
+    T_ASSERT(expect_status(XA_NOT_FOUND, XA_NOT_FOUND, &err) == 0);
+    T_ASSERT(xa_fx_int(path, "SELECT version FROM policy_version") == version);
+    T_ASSERT(xa_fx_int(path, "SELECT COUNT(*) FROM audit") == audit_count);
+    T_ASSERT(xa_fx_int(path,
+        "SELECT COUNT(*) FROM scram_credentials sc JOIN accounts a "
+        "ON a.id=sc.account_id WHERE a.jid='dave@d.example'") == 0);
+    T_ASSERT(xa_fx_int(path,
+        "SELECT COUNT(*) FROM invitations WHERE account_id="
+        "(SELECT id FROM accounts WHERE jid='dave@d.example') "
+        "AND purpose='activate' AND redeemed_at IS NULL "
+        "AND revoked_at IS NOT NULL") == 1);
+
+    xa_error_clear(&err);
+    T_ASSERT(xa_activation_issue(db, "admin@d.example", "dave@d.example", 0,
+                                 4250, token5, &err) == XA_OK);
+    version = xa_fx_int(path, "SELECT version FROM policy_version");
+    audit_count = xa_fx_int(path, "SELECT COUNT(*) FROM audit");
+    xa_error_clear(&err);
+    T_ASSERT(xa_activation_redeem(db, token5, "pw", 4300, &err) ==
+             XA_DISABLED);
     T_ASSERT(expect_status(XA_DISABLED, XA_DISABLED, &err) == 0);
     T_ASSERT(xa_fx_int(path, "SELECT version FROM policy_version") == version);
     T_ASSERT(xa_fx_int(path, "SELECT COUNT(*) FROM audit") == audit_count);
@@ -1323,20 +1345,20 @@ static int case_activation(void) {
         "AND revoked_at IS NULL") == 1);
 
     xa_error_clear(&err);
-    T_ASSERT(xa_account_enable(db, "admin@d.example", "dave@d.example", 4300,
+    T_ASSERT(xa_account_enable(db, "admin@d.example", "dave@d.example", 4350,
                                &err) == XA_OK);
     memset(long_password, 'p', 1025);
     long_password[1025] = '\0';
     version = xa_fx_int(path, "SELECT version FROM policy_version");
     audit_count = xa_fx_int(path, "SELECT COUNT(*) FROM audit");
     xa_error_clear(&err);
-    T_ASSERT(xa_activation_redeem(db, token4, "", 4400, &err) ==
+    T_ASSERT(xa_activation_redeem(db, token5, "", 4400, &err) ==
              XA_INVALID_ARGUMENT);
     xa_error_clear(&err);
-    T_ASSERT(xa_activation_redeem(db, token4, long_password, 4400, &err) ==
+    T_ASSERT(xa_activation_redeem(db, token5, long_password, 4400, &err) ==
              XA_INVALID_ARGUMENT);
     xa_error_clear(&err);
-    T_ASSERT(xa_activation_redeem(db, token4, NULL, 4400, &err) ==
+    T_ASSERT(xa_activation_redeem(db, token5, NULL, 4400, &err) ==
              XA_INVALID_ARGUMENT);
     T_ASSERT(xa_fx_int(path, "SELECT version FROM policy_version") == version);
     T_ASSERT(xa_fx_int(path, "SELECT COUNT(*) FROM audit") == audit_count);
@@ -1346,7 +1368,7 @@ static int case_activation(void) {
         "AND purpose='activate' AND redeemed_at IS NULL "
         "AND revoked_at IS NULL") == 1);
     xa_error_clear(&err);
-    T_ASSERT(xa_activation_redeem(db, token4, "pw", 4500, &err) == XA_OK);
+    T_ASSERT(xa_activation_redeem(db, token5, "pw", 4500, &err) == XA_OK);
     T_ASSERT(xa_fx_int(path,
         "SELECT COUNT(*) FROM scram_credentials sc JOIN accounts a "
         "ON a.id=sc.account_id WHERE a.jid='dave@d.example'") == 2);
@@ -1766,6 +1788,63 @@ static int case_zero_timestamp(void) {
     return 0;
 }
 
+/* Pending activation tokens are revoked when credentials or state change. */
+static int case_activation_revoked_by_lifecycle(void) {
+    static const xa_grant_row selfpw_grants[] = {
+        { "account.password", NULL, 0, 0 }
+    };
+    char path[512];
+    xa_db *db = NULL;
+    xa_error err;
+    char token[XA_TOKEN_BUF] = { 0 };
+
+    T_ASSERT(setup_base("invitations_activation_lifecycle", path, sizeof path, &db) == 0);
+    T_ASSERT(add_role(db, "selfpw", selfpw_grants, COUNT_OF(selfpw_grants)) == 0);
+    T_ASSERT(add_account_jid(db, "target@d.example", "selfpw", "pw", 1020) == 0);
+
+    /* Admin password reset revokes a pending activation token. */
+    xa_error_clear(&err);
+    T_ASSERT(xa_activation_issue(db, "admin@d.example", "target@d.example", 0,
+                                 1100, token, &err) == XA_OK);
+    xa_error_clear(&err);
+    T_ASSERT(xa_account_set_password(db, "admin@d.example", "target@d.example",
+                                     "newpw", 1200, &err) == XA_OK);
+    xa_error_clear(&err);
+    T_ASSERT(xa_activation_redeem(db, token, "via-token", 1300, &err) ==
+             XA_NOT_FOUND);
+    T_ASSERT(err.code == XA_NOT_FOUND);
+
+    /* Self-service password change revokes a pending activation token. */
+    xa_error_clear(&err);
+    T_ASSERT(xa_activation_issue(db, "admin@d.example", "target@d.example", 0,
+                                 1400, token, &err) == XA_OK);
+    xa_error_clear(&err);
+    T_ASSERT(xa_account_change_password(db, "target@d.example", "selfpw", 1500,
+                                        &err) == XA_OK);
+    xa_error_clear(&err);
+    T_ASSERT(xa_activation_redeem(db, token, "via-token", 1600, &err) ==
+             XA_NOT_FOUND);
+
+    /* Disable revokes; re-enable does not revive the token. */
+    xa_error_clear(&err);
+    T_ASSERT(xa_activation_issue(db, "admin@d.example", "target@d.example", 0,
+                                 1700, token, &err) == XA_OK);
+    xa_error_clear(&err);
+    T_ASSERT(xa_account_disable(db, "admin@d.example", "target@d.example", 1800,
+                                &err) == XA_OK);
+    xa_error_clear(&err);
+    T_ASSERT(xa_account_enable(db, "admin@d.example", "target@d.example", 1900,
+                               &err) == XA_OK);
+    xa_error_clear(&err);
+    T_ASSERT(xa_activation_redeem(db, token, "via-token", 2000, &err) ==
+             XA_NOT_FOUND);
+    T_ASSERT(xa_fx_int(path,
+        "SELECT COUNT(*) FROM invitations WHERE purpose='activate' "
+        "AND revoked_at IS NOT NULL") == 3);
+    xa_close(db);
+    return 0;
+}
+
 int main(void) {
     T_ASSERT(case_issue_and_list() == 0);
     T_ASSERT(case_redeem() == 0);
@@ -1777,5 +1856,6 @@ int main(void) {
     T_ASSERT(case_domain_removal() == 0);
     T_ASSERT(case_role_deletion() == 0);
     T_ASSERT(case_zero_timestamp() == 0);
+    T_ASSERT(case_activation_revoked_by_lifecycle() == 0);
     return 0;
 }
