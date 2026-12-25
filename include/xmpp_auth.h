@@ -129,7 +129,7 @@ void xa_policy_free(xa_policy *policy);
 int xa_policy_active(const xa_policy *policy);
 /* Boolean and limit grants are evaluated against the snapshot. Scoped grants
  * (invite.create, role.assign) need a role scope, so this function returns 0
- * for them on non-admin policies and 1 on admin-bit policies; use the
+ * for them on non-admin policies and 1 on active admin-bit policies; use the
  * management APIs for scoped grant decisions. */
 int xa_policy_can(const xa_policy *policy, const char *grant, const char *room_jid_or_null, int64_t now_ms);
 int64_t xa_policy_limit(const xa_policy *policy, const char *limit_grant, int64_t now_ms);

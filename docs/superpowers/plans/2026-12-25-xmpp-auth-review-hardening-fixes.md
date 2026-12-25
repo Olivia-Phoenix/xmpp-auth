@@ -788,8 +788,17 @@ git commit -m "clear token output buffer on failed issue"
 
 ### Task 8: Add a TSan mode to the sanitizer script
 
+**Execution note (controller ruling):** GCC TSan reports four pre-existing false
+positives in vendored SQLite 3.55.0 WAL-index functions (`walIndexWriteHdr`,
+`walIndexTryHdr`, `walTryBeginRead`, `walIndexRecover`). The implemented script
+therefore adds `scripts/tsan-suppressions.txt` containing `race:` suppressions
+for those four functions and exports
+`TSAN_OPTIONS="suppressions=$PWD/scripts/tsan-suppressions.txt${TSAN_OPTIONS:+:$TSAN_OPTIONS}"`
+before CTest in TSan mode. `third_party/` remains untouched.
+
 **Files:**
 - Modify: `scripts/test-sanitize.sh`
+- Add: `scripts/tsan-suppressions.txt`
 
 **Interfaces:**
 - CLI: default/no arg (or `asan`/`--asan`) runs ASan+UBSan in `build/asan` as before; `tsan`/`--tsan` configures/builds `build/tsan` with `-fsanitize=thread -fno-omit-frame-pointer` and runs the same CTest suite. Other arguments print `usage: scripts/test-sanitize.sh [--asan|--tsan]` and exit 2.
@@ -797,6 +806,11 @@ git commit -m "clear token output buffer on failed issue"
 - For TSan on Linux, run CTest through `setarch "$(uname -m)" -R` when `setarch` is available (WSL2 kernel 6.18 otherwise aborts with `FATAL: ThreadSanitizer: unexpected memory mapping`).
 
 - [ ] **Step 1: Update `scripts/test-sanitize.sh`**
+
+Also add `scripts/tsan-suppressions.txt` with the four `race:` suppressions from
+the execution note, and in TSan mode export `TSAN_OPTIONS` with
+`suppressions=$PWD/scripts/tsan-suppressions.txt` (appending any existing value)
+before CTest.
 
 Keep LF line endings. Replace the script body with:
 

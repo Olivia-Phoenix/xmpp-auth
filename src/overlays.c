@@ -178,7 +178,7 @@ xa_status xa_restriction_set(xa_db *db, const char *actor,
     char actor_jid[XA_JID_BUF];
     char canon[XA_JID_BUF];
     char overlay_detail[XA_AUDIT_DETAIL_MAX];
-    const char *audit_detail;
+    const char *audit_detail = "cleared";
     xa_policy *actor_pol = NULL;
     xa_policy *target_pol = NULL;
     xa_status status;

@@ -857,6 +857,19 @@ static int case_scoped_and_ceiling(void) {
     /* Helpdesk with account.manage but no role.assign cannot assign. */
     T_ASSERT(xa_role_assign(db, "help@d.example", "bob@d.example", "guest",
                             135, &err) == XA_PERMISSION);
+    xa_error_clear(&err);
+    T_ASSERT(xa_role_assign(db, "help@d.example", "ghost@d.example", "guest",
+                            143, &err) == XA_PERMISSION);
+    T_ASSERT(err.code == XA_PERMISSION);
+    xa_error_clear(&err);
+    T_ASSERT(xa_role_unassign(db, "help@d.example", "ghost@d.example", "guest",
+                              144, &err) == XA_PERMISSION);
+    T_ASSERT(err.code == XA_PERMISSION);
+    /* An authorized actor still gets NOT_FOUND for a missing target. */
+    xa_error_clear(&err);
+    T_ASSERT(xa_role_assign(db, "alice@d.example", "ghost@d.example", "guest",
+                            145, &err) == XA_NOT_FOUND);
+    T_ASSERT(err.code == XA_NOT_FOUND);
     /* Scoped actor still cannot assign outside its scope. */
     T_ASSERT(xa_role_assign(db, "alice@d.example", "bob@d.example", "member",
                             136, &err) == XA_PERMISSION);

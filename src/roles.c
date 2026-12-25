@@ -435,11 +435,6 @@ static xa_status role_assignment_change(xa_db *db, const char *actor,
     if (status != XA_OK) goto rollback;
     (void)xa__jid_canonical(actor, actor_jid, sizeof actor_jid, NULL, 0, NULL, 0,
                             NULL);
-    status = xa__jid_canonical(account_jid, canon, sizeof canon, NULL, 0, NULL, 0,
-                               err);
-    if (status != XA_OK) goto rollback;
-    status = xa__target_require(db, actor_pol, canon, now_ms, &target_pol, err);
-    if (status != XA_OK) goto rollback;
     if (!xa__role_name_valid(role)) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid role name");
         status = XA_INVALID_ARGUMENT;
@@ -450,6 +445,11 @@ static xa_status role_assignment_change(xa_db *db, const char *actor,
         status = XA_PERMISSION;
         goto rollback;
     }
+    status = xa__jid_canonical(account_jid, canon, sizeof canon, NULL, 0, NULL, 0,
+                               err);
+    if (status != XA_OK) goto rollback;
+    status = xa__target_require(db, actor_pol, canon, now_ms, &target_pol, err);
+    if (status != XA_OK) goto rollback;
     status = xa__store_role_info(db, role, &found, &role_id, NULL, err);
     if (status != XA_OK) goto rollback;
     if (!found) {
