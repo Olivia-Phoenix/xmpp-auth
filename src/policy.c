@@ -181,14 +181,25 @@ int xa__policy_is_admin(const xa_policy *policy) {
 static int overlay_active(const xa__store_overlay *overlay, int64_t now_ms);
 static int overlay_denies(const xa__store_overlay *overlay, const char *grant);
 
-int xa__policy_grants_subset(const xa_policy *target, const xa_policy *actor) {
+int xa__policy_grants_subset(const xa_policy *target, const xa_policy *actor,
+                             int64_t now_ms) {
     if (target == NULL || actor == NULL) return 0;
     for (size_t i = 0; i < target->grant_count; i++) {
         const xa__store_grant_row *t = &target->grants[i];
         int covered = 0;
         for (size_t j = 0; j < actor->grant_count; j++) {
             const xa__store_grant_row *a = &actor->grants[j];
+            int denied = 0;
             if (strcmp(a->grant, t->grant) != 0) continue;
+            for (size_t k = 0; k < actor->overlay_count; k++) {
+                const xa__store_overlay *overlay = &actor->overlays[k];
+                if (overlay_active(overlay, now_ms) &&
+                    overlay_denies(overlay, a->grant)) {
+                    denied = 1;
+                    break;
+                }
+            }
+            if (denied) continue;
             if (a->scope_role == NULL) {
                 covered = 1;
                 break;

@@ -13,7 +13,8 @@ void xa__policy_retain(xa_policy *policy);
 
 /* Internal helpers over a compiled snapshot. */
 int xa__policy_is_admin(const xa_policy *policy);
-int xa__policy_grants_subset(const xa_policy *target, const xa_policy *actor);
+int xa__policy_grants_subset(const xa_policy *target, const xa_policy *actor,
+                             int64_t now_ms);
 int xa__policy_has_scoped(const xa_policy *policy, const char *grant,
                           const char *role_name, int64_t now_ms);
 

@@ -35,7 +35,8 @@ static int cn_valid(const char *cn) {
 }
 
 static xa_status resolve_target(xa_db *db, const xa_policy *actor_pol,
-                                const char *jid_in, char canon[XA_JID_BUF],
+                                const char *jid_in, int64_t now_ms,
+                                char canon[XA_JID_BUF],
                                 int64_t *id_out, xa_policy **target_pol,
                                 xa_error *err) {
     xa_status status;
@@ -44,7 +45,7 @@ static xa_status resolve_target(xa_db *db, const xa_policy *actor_pol,
     if (id_out != NULL) *id_out = 0;
     status = xa__jid_canonical(jid_in, canon, XA_JID_BUF, NULL, 0, NULL, 0, err);
     if (status != XA_OK) return status;
-    status = xa__target_require(db, actor_pol, canon, target_pol, err);
+    status = xa__target_require(db, actor_pol, canon, now_ms, target_pol, err);
     if (status != XA_OK) return status;
     status = xa__account_id_by_jid(db, canon, id_out, err);
     if (status != XA_OK) {
@@ -341,8 +342,8 @@ static xa_status account_set_state(xa_db *db, const char *actor, const char *jid
     if (status != XA_OK) goto rollback;
     (void)xa__jid_canonical(actor, actor_jid, sizeof actor_jid, NULL, 0, NULL, 0,
                             NULL);
-    status = resolve_target(db, actor_pol, jid, canon, &target_id, &target_pol,
-                            err);
+    status = resolve_target(db, actor_pol, jid, now_ms, canon, &target_id,
+                            &target_pol, err);
     if (status != XA_OK) goto rollback;
     if (xa_policy_active(target_pol) == active) {
         xa__seterr(err, XA_CONFLICT,
@@ -420,8 +421,8 @@ xa_status xa_account_delete(xa_db *db, const char *actor, const char *jid,
     if (status != XA_OK) goto rollback;
     (void)xa__jid_canonical(actor, actor_jid, sizeof actor_jid, NULL, 0, NULL, 0,
                             NULL);
-    status = resolve_target(db, actor_pol, jid, canon, &target_id, &target_pol,
-                            err);
+    status = resolve_target(db, actor_pol, jid, now_ms, canon, &target_id,
+                            &target_pol, err);
     if (status != XA_OK) goto rollback;
     if (xa_policy_active(target_pol) && xa__policy_is_admin(target_pol)) {
         int other = xa__other_active_admin_exists(db, target_id, err);
@@ -477,8 +478,8 @@ xa_status xa_account_set_password(xa_db *db, const char *actor, const char *jid,
     if (status != XA_OK) goto rollback;
     (void)xa__jid_canonical(actor, actor_jid, sizeof actor_jid, NULL, 0, NULL, 0,
                             NULL);
-    status = resolve_target(db, actor_pol, jid, canon, &target_id, &target_pol,
-                            err);
+    status = resolve_target(db, actor_pol, jid, now_ms, canon, &target_id,
+                            &target_pol, err);
     if (status != XA_OK) goto rollback;
     status = xa__store_password(db, target_id, prepared_password, err);
     if (status != XA_OK) goto rollback;
@@ -572,8 +573,8 @@ static xa_status account_cert_change(xa_db *db, const char *actor,
     if (status != XA_OK) goto rollback;
     (void)xa__jid_canonical(actor, actor_jid, sizeof actor_jid, NULL, 0, NULL, 0,
                             NULL);
-    status = resolve_target(db, actor_pol, jid, canon, &target_id, &target_pol,
-                            err);
+    status = resolve_target(db, actor_pol, jid, now_ms, canon, &target_id,
+                            &target_pol, err);
     if (status != XA_OK) goto rollback;
     if (!cn_valid(cn)) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid certificate common name");
@@ -662,8 +663,8 @@ static xa_status admin_bit_change(xa_db *db, const char *actor, const char *jid,
     if (status != XA_OK) goto rollback;
     (void)xa__jid_canonical(actor, actor_jid, sizeof actor_jid, NULL, 0, NULL, 0,
                             NULL);
-    status = resolve_target(db, actor_pol, jid, canon, &target_id, &target_pol,
-                            err);
+    status = resolve_target(db, actor_pol, jid, now_ms, canon, &target_id,
+                            &target_pol, err);
     if (status != XA_OK) goto rollback;
     if (grant && xa__policy_is_admin(target_pol)) {
         xa__seterr(err, XA_CONFLICT, "account already has the admin bit");

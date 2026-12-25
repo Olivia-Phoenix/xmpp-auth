@@ -686,6 +686,47 @@ static int case_ceiling(void) {
     return 0;
 }
 
+static int case_ceiling_overlay(void) {
+    static const char *const deny_msg[] = { "msg.send" };
+    xa_overlay_input deny = { deny_msg, 1, NULL, 0, 0, NULL, 0 };
+    char path[512];
+    xa_db *db = NULL;
+    xa_error err;
+    int64_t sanction_id = 0;
+
+    T_ASSERT(setup_store("accounts_ceiling_overlay", path, sizeof path, &db) == 0);
+    xa_fx_exec(path, CEILING_FIXTURE);
+
+    /* Standing restriction removing msg.send breaks the actor's subset cover. */
+    xa_error_clear(&err);
+    T_ASSERT(xa_restriction_set(db, "admin@d.example", "help@d.example", &deny,
+                                300, &err) == XA_OK);
+    xa_error_clear(&err);
+    T_ASSERT(xa_account_set_password(db, "help@d.example", "eve@d.example", "x",
+                                     310, &err) == XA_PERMISSION);
+    T_ASSERT(err.code == XA_PERMISSION);
+    xa_error_clear(&err);
+    T_ASSERT(xa_account_disable(db, "help@d.example", "eve@d.example", 320,
+                                &err) == XA_PERMISSION);
+    xa_error_clear(&err);
+    T_ASSERT(xa_restriction_set(db, "admin@d.example", "help@d.example", NULL,
+                                330, &err) == XA_OK);
+
+    /* Expiring sanction denies the grant while active, not after expiry. */
+    xa_error_clear(&err);
+    T_ASSERT(xa_sanction_issue(db, "admin@d.example", "help@d.example", &deny,
+                               "ceiling test", 500, 400, &sanction_id,
+                               &err) == XA_OK);
+    xa_error_clear(&err);
+    T_ASSERT(xa_account_set_password(db, "help@d.example", "eve@d.example", "x",
+                                     450, &err) == XA_PERMISSION);
+    xa_error_clear(&err);
+    T_ASSERT(xa_account_set_password(db, "help@d.example", "eve@d.example", "x",
+                                     550, &err) == XA_OK);
+    xa_close(db);
+    return 0;
+}
+
 static int case_cert_bindings(void) {
     char path[512];
     xa_db *db = NULL;
@@ -772,6 +813,7 @@ int main(void) {
     T_ASSERT(case_disable_enable_delete() == 0);
     T_ASSERT(case_admin_bit() == 0);
     T_ASSERT(case_ceiling() == 0);
+    T_ASSERT(case_ceiling_overlay() == 0);
     T_ASSERT(case_cert_bindings() == 0);
     return 0;
 }

@@ -483,7 +483,7 @@ xa_status xa_activation_issue(xa_db *db, const char *actor,
     status = xa__jid_canonical(account_jid, canon, sizeof canon, NULL, 0,
                                domain, sizeof domain, err);
     if (status != XA_OK) goto rollback;
-    status = xa__target_require(db, actor_pol, canon, NULL, err);
+    status = xa__target_require(db, actor_pol, canon, now_ms, NULL, err);
     if (status != XA_OK) goto rollback;
     status = xa__store_account_id_by_jid(db, canon, &found, &account_id, err);
     if (status != XA_OK) goto rollback;

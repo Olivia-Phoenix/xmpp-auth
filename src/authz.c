@@ -229,8 +229,8 @@ xa_status xa__actor_require_any(xa_db *db, const char *actor, int64_t now_ms,
 }
 
 xa_status xa__target_require(xa_db *db, const xa_policy *actor,
-                             const char *target_jid, xa_policy **out,
-                             xa_error *err) {
+                             const char *target_jid, int64_t now_ms,
+                             xa_policy **out, xa_error *err) {
     char jid[XA_JID_BUF];
     xa_policy *target = NULL;
     xa_status status;
@@ -254,7 +254,7 @@ xa_status xa__target_require(xa_db *db, const xa_policy *actor,
 
     if (!xa__policy_is_admin(actor)) {
         if (xa__policy_is_admin(target) ||
-            !xa__policy_grants_subset(target, actor)) {
+            !xa__policy_grants_subset(target, actor, now_ms)) {
             xa_policy_free(target);
             return deny_permission(err,
                 "target is more privileged than actor");

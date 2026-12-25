@@ -31,8 +31,8 @@ xa_status xa__actor_require_any(xa_db *db, const char *actor, int64_t now_ms,
                                 const char *const *grants, xa_policy **out,
                                 xa_error *err);
 xa_status xa__target_require(xa_db *db, const xa_policy *actor,
-                             const char *target_jid, xa_policy **out,
-                             xa_error *err);
+                             const char *target_jid, int64_t now_ms,
+                             xa_policy **out, xa_error *err);
 
 /* 1 = another active admin-bit account exists, 0 = no, -1 = error. */
 int xa__other_active_admin_exists(xa_db *db, int64_t account_id, xa_error *err);

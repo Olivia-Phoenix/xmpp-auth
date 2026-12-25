@@ -435,7 +435,7 @@ static xa_status role_assignment_change(xa_db *db, const char *actor,
     status = xa__jid_canonical(account_jid, canon, sizeof canon, NULL, 0, NULL, 0,
                                err);
     if (status != XA_OK) goto rollback;
-    status = xa__target_require(db, actor_pol, canon, &target_pol, err);
+    status = xa__target_require(db, actor_pol, canon, now_ms, &target_pol, err);
     if (status != XA_OK) goto rollback;
     if (!xa__role_name_valid(role)) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid role name");

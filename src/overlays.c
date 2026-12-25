@@ -198,7 +198,7 @@ xa_status xa_restriction_set(xa_db *db, const char *actor,
     status = xa__jid_canonical(account_jid, canon, sizeof canon, NULL, 0, NULL,
                                0, err);
     if (status != XA_OK) goto rollback;
-    status = xa__target_require(db, actor_pol, canon, &target_pol, err);
+    status = xa__target_require(db, actor_pol, canon, now_ms, &target_pol, err);
     if (status != XA_OK) goto rollback;
     status = xa__account_id_by_jid(db, canon, &account_id, err);
     if (status != XA_OK) goto rollback;
@@ -324,7 +324,7 @@ xa_status xa_sanction_issue(xa_db *db, const char *actor,
     status = xa__jid_canonical(account_jid, canon, sizeof canon, NULL, 0, NULL,
                                0, err);
     if (status != XA_OK) goto rollback;
-    status = xa__target_require(db, actor_pol, canon, &target_pol, err);
+    status = xa__target_require(db, actor_pol, canon, now_ms, &target_pol, err);
     if (status != XA_OK) goto rollback;
     status = xa__account_id_by_jid(db, canon, &account_id, err);
     if (status != XA_OK) goto rollback;
@@ -409,7 +409,7 @@ xa_status xa_sanction_lift(xa_db *db, const char *actor, int64_t sanction_id,
     status = xa__jid_canonical(account_jid, canon, sizeof canon, NULL, 0, NULL,
                                0, err);
     if (status != XA_OK) goto rollback;
-    status = xa__target_require(db, actor_pol, canon, &target_pol, err);
+    status = xa__target_require(db, actor_pol, canon, now_ms, &target_pol, err);
     if (status != XA_OK) goto rollback;
     if (lifted) {
         xa__seterr(err, XA_CONFLICT, "sanction is already lifted");
