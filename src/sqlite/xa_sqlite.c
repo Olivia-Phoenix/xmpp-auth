@@ -295,6 +295,39 @@ static xa_status harden_db_files(const char *path, xa_error *err) {
 }
 #endif
 
+#ifndef NDEBUG
+static xa_status check_integrity(sqlite3 *conn, xa_error *err) {
+    sqlite3_stmt *st = NULL;
+    int rc;
+    const unsigned char *text;
+    xa_status status;
+    int ok = 0;
+
+    rc = sqlite3_prepare_v2(conn, "PRAGMA quick_check", -1, &st, NULL);
+    if (rc != SQLITE_OK)
+        return xa__sqlite_err(conn, XA_UNAVAILABLE, err);
+    rc = sqlite3_step(st);
+    if (rc == SQLITE_ROW) {
+        text = sqlite3_column_text(st, 0);
+        ok = text != NULL && strcmp((const char *)text, "ok") == 0;
+        sqlite3_finalize(st);
+        if (!ok) {
+            xa__seterr(err, XA_UNAVAILABLE, "database integrity check failed");
+            return XA_UNAVAILABLE;
+        }
+        return XA_OK;
+    }
+    if (rc == SQLITE_DONE) {
+        sqlite3_finalize(st);
+        xa__seterr(err, XA_UNAVAILABLE, "database integrity check failed");
+        return XA_UNAVAILABLE;
+    }
+    status = xa__sqlite_err(conn, XA_UNAVAILABLE, err);
+    sqlite3_finalize(st);
+    return status;
+}
+#endif
+
 xa_status xa_sqlite_open(const char *path, xa_db **out, xa_error *err) {
     xa_db *db;
     sqlite3 *conn = NULL;
@@ -356,6 +389,10 @@ xa_status xa_sqlite_open(const char *path, xa_db **out, xa_error *err) {
         st = xa__sqlite_err(conn, XA_UNAVAILABLE, err);
         goto fail;
     }
+#ifndef NDEBUG
+    st = check_integrity(conn, err);
+    if (st != XA_OK) goto fail;
+#endif
     {
         int fresh = version == 0;
 

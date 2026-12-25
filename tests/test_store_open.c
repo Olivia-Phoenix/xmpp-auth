@@ -399,6 +399,53 @@ static int check_symlink_refused(void) {
 }
 #endif
 
+#ifndef NDEBUG
+static int check_integrity_on_open(void) {
+    char path[512];
+    char aux[700];
+    xa_db *db = NULL;
+    xa_error err;
+    sqlite3 *raw = NULL;
+    FILE *f;
+    unsigned char junk[4096];
+    long size;
+
+    xa_test_path("store_open_corrupt", path, sizeof path);
+    T_ASSERT(xa_test_open("store_open_corrupt", &db) == XA_OK);
+    xa_close(db);
+    db = NULL;
+
+    T_ASSERT(raw_open(path, &raw) == 0);
+    T_ASSERT(exec_sql(raw,
+        "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<500) "
+        "INSERT INTO audit(ts,actor,action,target) "
+        "SELECT i,'a','probe','t' FROM n") == 0);
+    T_ASSERT(exec_sql(raw, "PRAGMA wal_checkpoint(TRUNCATE)") == 0);
+    sqlite3_close(raw);
+    snprintf(aux, sizeof aux, "%s-wal", path);
+    remove(aux);
+    snprintf(aux, sizeof aux, "%s-shm", path);
+    remove(aux);
+
+    f = fopen(path, "r+b");
+    T_ASSERT(f != NULL);
+    T_ASSERT(fseek(f, 0, SEEK_END) == 0);
+    size = ftell(f);
+    T_ASSERT(size > 5 * 4096L);
+    T_ASSERT(fseek(f, size - 4096L, SEEK_SET) == 0);
+    memset(junk, 0xFF, sizeof junk);
+    T_ASSERT(fwrite(junk, 1, sizeof junk, f) == sizeof junk);
+    T_ASSERT(fclose(f) == 0);
+
+    xa_error_clear(&err);
+    T_ASSERT(xa_sqlite_open(path, &db, &err) == XA_UNAVAILABLE);
+    T_ASSERT(db == NULL);
+    T_ASSERT(err.code == XA_UNAVAILABLE);
+    remove_db_files(path);
+    return 0;
+}
+#endif
+
 static unsigned XA_THREAD_CALL thread_fn(void *arg) {
     int *value = (int *)arg;
     *value = 42;
@@ -445,6 +492,10 @@ int main(void) {
     T_ASSERT(xa_test_open("store_open", &db) == XA_OK);
     T_ASSERT(check_schema(path) == 0);
     xa_close(db);
+
+#ifndef NDEBUG
+    T_ASSERT(check_integrity_on_open() == 0);
+#endif
 
     /* Re-opening an existing database succeeds and adds no duplicate role. */
     db = NULL;
