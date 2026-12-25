@@ -652,6 +652,13 @@ xa_status xa_register(xa_db *db, const char *prepared_localpart,
         status = XA_INVALID_ARGUMENT;
         goto rollback;
     }
+    if (strcmp(role_value, "admin") == 0) {
+        /* Stored value written before the write-time guard existed. */
+        xa__seterr(err, XA_INVALID_ARGUMENT,
+                   "self-registration default role cannot be the builtin admin role");
+        status = XA_INVALID_ARGUMENT;
+        goto rollback;
+    }
     status = xa__store_role_lookup(db, role_value, &role_found, &role_id, err);
     if (status != XA_OK) goto rollback;
     if (!role_found) {

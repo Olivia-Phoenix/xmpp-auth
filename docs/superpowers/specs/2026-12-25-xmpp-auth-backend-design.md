@@ -83,7 +83,7 @@ The backend is a **C11 library with a C API**. Every admin surface calls that AP
   - *Bootstrap:* the first account, created only while the store has zero accounts. It takes a full bare JID (prepared localpart + domain), registers its domain and defaults it, and gets the admin bit and the built-in admin role. Audited.
   - *Admin creation:* an actor with the account-management grant creates the account with a role (checked against what the actor may assign). Credentials are set by the admin directly, or (recommended, same token machinery as invitations) by an account-bound single-use activation token. Until a credential or binding exists the account cannot log in.
   - *Invitation:* single-use opaque token, open code for a role in one specific domain (Section 5.6).
-  - *Self-registration:* only when the server setting `registration.self` is on; the new account gets `registration.default_role`. It takes a prepared localpart and an optional domain (`NULL` = default); the domain must be registered. It is refused when the setting is off, the localpart is taken in that domain or invalid, or no default role is configured. Audited.
+  - *Self-registration:* only when the server setting `registration.self` is on; the new account gets `registration.default_role`. It takes a prepared localpart and an optional domain (`NULL` = default); the domain must be registered. It is refused when the setting is off, the localpart is taken in that domain or invalid, or no usable default role is configured (the builtin `admin` role is refused, both when the setting is written and when a stored value is applied at registration). Audited.
 
 ### 5.3 Roles and grants
 
@@ -144,7 +144,7 @@ Both are the same object — a **reduction overlay** attached to one account. An
 - The **admin bit** is a top-level flag on an account, outside the ACL. It bypasses role grants, restrictions and sanctions: an admin-bit account passes every ACL check and needs no roles for them, and may hand out any role. Only an admin-bit account may grant or revoke the bit. No operation — revoking the bit, disabling, or deleting an account — may leave the store with zero **active** admin-bit accounts (`CONFLICT`); bootstrap is refused on a non-empty store, so that would be an unrecoverable lockout. Granting/revoking is audited.
 - **Server settings** are server-wide global gates and ceilings, stored in the same database and changed only by an admin-bit account via the API (audited). They are not ACL entries, and **they bind admin-bit accounts too** — the admin changes the setting, not bypasses it:
   - `registration.self` (bool, default off) — enables self-registration;
-  - `registration.default_role` (role name, required while self-registration is on);
+  - `registration.default_role` (role name, required while self-registration is on; must be an existing non-builtin role — the builtin `admin` role is refused);
   - `federation.enabled` (bool, default off) — global gate for `msg.federate`;
   - `ceiling.<limit name>` (integer, optional) — server-wide ceiling for the matching `limit.<limit name>` grant (e.g. `ceiling.msg_per_min`);
   - `invite.default_ttl_seconds`, `invite.max_ttl_seconds` — invitation lifetime bounds.

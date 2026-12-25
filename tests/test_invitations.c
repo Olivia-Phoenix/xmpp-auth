@@ -1426,6 +1426,22 @@ static int case_register(void) {
     T_ASSERT(xa_setting_set(db, "admin@d.example", "registration.self", "true",
                             3100, &err) == XA_OK);
 
+    /* A stored default_role of 'admin' (written past the write-time guard)
+     * is refused at registration time and creates nothing. */
+    xa_fx_exec(path,
+        "UPDATE settings SET value='admin' WHERE key='registration.default_role';");
+    version = xa_fx_int(path, "SELECT version FROM policy_version");
+    audit_count = xa_fx_int(path, "SELECT COUNT(*) FROM audit");
+    xa_error_clear(&err);
+    T_ASSERT(xa_register(db, "dave", NULL, "pw", 3150, &err) ==
+             XA_INVALID_ARGUMENT);
+    T_ASSERT(xa_fx_int(path, "SELECT version FROM policy_version") == version);
+    T_ASSERT(xa_fx_int(path, "SELECT COUNT(*) FROM audit") == audit_count);
+    T_ASSERT(xa_fx_int(path,
+        "SELECT COUNT(*) FROM accounts WHERE jid='dave@d.example'") == 0);
+    xa_fx_exec(path,
+        "UPDATE settings SET value='guest' WHERE key='registration.default_role';");
+
     version = xa_fx_int(path, "SELECT version FROM policy_version");
     audit_count = xa_fx_int(path, "SELECT COUNT(*) FROM audit");
     xa_error_clear(&err);

@@ -207,6 +207,10 @@ static xa_status seed_admin_role(xa_db *db, int fresh, xa_error *err) {
         if (!exec_ok(db->conn,
                 "UPDATE policy_version SET version = version + 1 WHERE id = 1"))
             goto fail;
+        if (sqlite3_changes(db->conn) != 1) {
+            xa__seterr(err, XA_UNAVAILABLE, "policy_version row is missing");
+            goto fail_noerr;
+        }
     }
 
     sqlite3_finalize(sel_role);

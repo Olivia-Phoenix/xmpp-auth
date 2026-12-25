@@ -212,10 +212,10 @@ typedef struct {
     char *issued_by;
     int64_t created_at;
     int64_t expires_at;
-    int64_t redeemed_at;         /* 0 = NULL */
+    int64_t redeemed_at;         /* meaningful only when has_redeemed */
     int64_t redeemed_account_id; /* 0 = NULL */
     int has_redeemed;            /* 1 when redeemed_at IS NOT NULL */
-    int64_t revoked_at;          /* 0 = NULL */
+    int64_t revoked_at;          /* meaningful only when has_revoked */
     char *revoked_by;            /* NULL = none */
     int has_revoked;             /* 1 when revoked_at IS NOT NULL */
 } xa__store_invitation;

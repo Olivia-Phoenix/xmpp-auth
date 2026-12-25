@@ -70,9 +70,11 @@ typedef struct {
  *
  * JIDs: bare JIDs passed to account, role and policy entry points are
  * canonicalized before lookup (domain lower-cased, localpart preserved);
- * malformed JIDs yield an error, except the auth helpers, which treat them
- * as a non-match (allowed = 0, XA_OK). Localparts and passwords are expected
- * to be PRECIS-prepared by the caller.
+ * malformed JIDs yield an error. Exception: the certificate and bind checks
+ * (xa_auth_external_check, xa_auth_bind_check) treat a malformed JID as a
+ * non-match (allowed = 0, XA_OK), while xa_auth_scram_lookup rejects a
+ * malformed localpart with XA_INVALID_ARGUMENT. Localparts and passwords are
+ * expected to be PRECIS-prepared by the caller.
  *
  * Snapshots: xa_policy_open returns an immutable, reference-counted snapshot
  * reflecting every mutation committed before the open; it is lock-free to

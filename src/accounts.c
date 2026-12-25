@@ -597,7 +597,8 @@ static xa_status account_cert_change(xa_db *db, const char *actor,
     status = xa__bump_version(db, err);
     if (status != XA_OK) goto rollback;
     {
-        char detail[1400];
+        /* cn (<=1023) + '@' + domain (<=1023) + NUL fits in XA_JID_BUF. */
+        char detail[XA_JID_BUF];
 
         snprintf(detail, sizeof detail, "%s@%s", cn, domain);
         status = xa__audit(db, now_ms, actor_jid,
