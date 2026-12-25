@@ -132,6 +132,7 @@ xa_status xa_invitation_issue(xa_db *db, const char *actor, const char *role,
     int64_t expires_at = 0;
 
     if (err != NULL) xa_error_clear(err);
+    if (token_out != NULL) token_out[0] = '\0';
     memset(token, 0, sizeof token);
     memset(hash, 0, sizeof hash);
     if (db == NULL || actor == NULL || role == NULL || domain == NULL ||
@@ -464,6 +465,7 @@ xa_status xa_activation_issue(xa_db *db, const char *actor,
     int64_t expires_at = 0;
 
     if (err != NULL) xa_error_clear(err);
+    if (token_out != NULL) token_out[0] = '\0';
     memset(token, 0, sizeof token);
     memset(hash, 0, sizeof hash);
     if (db == NULL || actor == NULL || account_jid == NULL ||

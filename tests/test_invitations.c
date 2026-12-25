@@ -1845,6 +1845,44 @@ static int case_activation_revoked_by_lifecycle(void) {
     return 0;
 }
 
+/* Failed issue calls leave the token output buffer empty. */
+static int case_token_buffers_cleared(void) {
+    char path[512];
+    xa_db *db = NULL;
+    xa_error err;
+    char token[XA_TOKEN_BUF];
+
+    T_ASSERT(setup_base("invitations_token_buffer", path, sizeof path, &db) == 0);
+    T_ASSERT(add_role(db, "guest", NULL, 0) == 0);
+    T_ASSERT(add_account_jid(db, "plain@d.example", NULL, "pw", 1020) == 0);
+
+    memcpy(token, "stale-token", sizeof "stale-token");
+    xa_error_clear(&err);
+    T_ASSERT(xa_invitation_issue(db, NULL, "guest", "b.example", 0, 1000, token,
+                                 &err) == XA_INVALID_ARGUMENT);
+    T_ASSERT(token[0] == '\0');
+
+    memcpy(token, "stale-token", sizeof "stale-token");
+    xa_error_clear(&err);
+    T_ASSERT(xa_invitation_issue(db, "admin@d.example", "nosuch", "b.example", 0,
+                                 1000, token, &err) == XA_NOT_FOUND);
+    T_ASSERT(token[0] == '\0');
+
+    memcpy(token, "stale-token", sizeof "stale-token");
+    xa_error_clear(&err);
+    T_ASSERT(xa_activation_issue(db, "plain@d.example", "plain@d.example", 0,
+                                 1000, token, &err) == XA_PERMISSION);
+    T_ASSERT(token[0] == '\0');
+
+    memcpy(token, "stale-token", sizeof "stale-token");
+    xa_error_clear(&err);
+    T_ASSERT(xa_activation_issue(db, "admin@d.example", "nobody@d.example", 0,
+                                 1000, token, &err) == XA_NOT_FOUND);
+    T_ASSERT(token[0] == '\0');
+    xa_close(db);
+    return 0;
+}
+
 int main(void) {
     T_ASSERT(case_issue_and_list() == 0);
     T_ASSERT(case_redeem() == 0);
@@ -1857,5 +1895,6 @@ int main(void) {
     T_ASSERT(case_role_deletion() == 0);
     T_ASSERT(case_zero_timestamp() == 0);
     T_ASSERT(case_activation_revoked_by_lifecycle() == 0);
+    T_ASSERT(case_token_buffers_cleared() == 0);
     return 0;
 }
