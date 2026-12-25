@@ -25,14 +25,41 @@ if(XA_WARNINGS_AS_ERRORS)
     endif()
 endif()
 
+if(NOT WIN32)
+    find_package(Threads REQUIRED)
+endif()
+
+add_library(xa_sqlite3 STATIC third_party/sqlite/sqlite3.c)
+target_include_directories(xa_sqlite3 PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/sqlite)
+target_compile_definitions(xa_sqlite3 PRIVATE
+    SQLITE_THREADSAFE=1
+    SQLITE_OMIT_LOAD_EXTENSION
+    SQLITE_DQS=0
+    SQLITE_DEFAULT_FOREIGN_KEYS=1)
+if(MSVC)
+    target_compile_options(xa_sqlite3 PRIVATE /w)
+else()
+    target_compile_options(xa_sqlite3 PRIVATE -w)
+endif()
+
 add_library(xmpp_auth STATIC
     src/xa_util.c
-    src/catalogue.c)
+    src/catalogue.c
+    src/sync.c
+    src/sqlite/xa_sqlite.c)
 target_include_directories(xmpp_auth PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:include>)
 target_include_directories(xmpp_auth PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(xmpp_auth PRIVATE xa_sqlite3)
+if(NOT WIN32)
+    target_link_libraries(xmpp_auth PRIVATE Threads::Threads)
+endif()
+if(WIN32)
+    target_link_libraries(xmpp_auth PRIVATE bcrypt)
+endif()
 
 if(XA_BUILD_TESTS)
     enable_testing()
@@ -42,4 +69,14 @@ if(XA_BUILD_TESTS)
     target_include_directories(test_catalogue PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_test(NAME xa_catalogue COMMAND test_catalogue)
+
+    add_executable(test_store_open tests/test_store_open.c tests/test_util.c)
+    target_link_libraries(test_store_open PRIVATE xmpp_auth xa_sqlite3)
+    target_include_directories(test_store_open PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    if(NOT WIN32)
+        target_link_libraries(test_store_open PRIVATE Threads::Threads)
+    endif()
+    add_test(NAME xa_store_open COMMAND test_store_open)
 endif()
