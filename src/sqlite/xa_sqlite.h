@@ -247,4 +247,30 @@ xa_status xa__store_invitation_list(xa_db *db, const char *domain_or_null,
                                     int64_t now_ms, xa_invitation **out,
                                     size_t *count, xa_error *err);
 
+/* Auth helper store port (xa_sqlite_auth.c). Callers hold an open read
+ * transaction on db; these functions never lock and never begin, commit or
+ * roll back. */
+xa_status xa__store_auth_account_by_localpart(xa_db *db, const char *domain,
+                                              const char *localpart, int *found,
+                                              int64_t *account_id, int *active,
+                                              xa_error *err);
+xa_status xa__store_auth_account_by_jid(xa_db *db, const char *jid, int *found,
+                                        int64_t *account_id, int *active,
+                                        xa_error *err);
+xa_status xa__store_auth_scram_load(xa_db *db, int64_t account_id,
+                                    xa_scram_mech mech,
+                                    xa_scram_verifier *out, int *found,
+                                    xa_error *err);
+xa_status xa__store_auth_cert_binding_exists(xa_db *db, int64_t account_id,
+                                             const char *cn, const char *domain,
+                                             int *exists, xa_error *err);
+
+/* Audit query store port (xa_sqlite_audit.c). Caller holds an open read
+ * transaction on db; never locks and never begins, commits or rolls back.
+ * Returns heap-allocated entries in ascending id order; frees partial results
+ * on error. */
+xa_status xa__store_audit_query(xa_db *db, int64_t after_id, size_t limit,
+                                xa_audit_entry **out, size_t *count,
+                                xa_error *err);
+
 #endif

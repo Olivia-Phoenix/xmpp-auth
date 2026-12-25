@@ -65,7 +65,11 @@ add_library(xmpp_auth STATIC
     src/sqlite/xa_sqlite_roles.c
     src/sqlite/xa_sqlite_overlays.c
     src/sqlite/xa_sqlite_invitations.c
-    src/invitations.c)
+    src/invitations.c
+    src/auth_helpers.c
+    src/audit.c
+    src/sqlite/xa_sqlite_auth.c
+    src/sqlite/xa_sqlite_audit.c)
 target_include_directories(xmpp_auth PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:include>)
@@ -182,4 +186,36 @@ if(XA_BUILD_TESTS)
         target_link_libraries(test_invitations PRIVATE Threads::Threads)
     endif()
     add_test(NAME xa_invitations COMMAND test_invitations)
+
+    add_executable(test_auth_helpers
+        tests/test_auth_helpers.c tests/test_util.c tests/fixture.c)
+    target_link_libraries(test_auth_helpers PRIVATE xmpp_auth xa_sqlite3)
+    target_include_directories(test_auth_helpers PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    if(NOT WIN32)
+        target_link_libraries(test_auth_helpers PRIVATE Threads::Threads)
+    endif()
+    add_test(NAME xa_auth_helpers COMMAND test_auth_helpers)
+
+    add_executable(test_audit tests/test_audit.c tests/test_util.c tests/fixture.c)
+    target_link_libraries(test_audit PRIVATE xmpp_auth xa_sqlite3)
+    target_include_directories(test_audit PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    if(NOT WIN32)
+        target_link_libraries(test_audit PRIVATE Threads::Threads)
+    endif()
+    add_test(NAME xa_audit COMMAND test_audit)
+
+    add_executable(test_audit_sweep
+        tests/test_audit_sweep.c tests/test_util.c tests/fixture.c)
+    target_link_libraries(test_audit_sweep PRIVATE xmpp_auth xa_sqlite3)
+    target_include_directories(test_audit_sweep PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    if(NOT WIN32)
+        target_link_libraries(test_audit_sweep PRIVATE Threads::Threads)
+    endif()
+    add_test(NAME xa_audit_sweep COMMAND test_audit_sweep)
 endif()

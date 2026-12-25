@@ -317,6 +317,36 @@ xa_status xa_sanction_list(xa_db *db, const char *actor,
                            int64_t now_ms, xa_sanction **out, size_t *count,
                            xa_error *err);
 
+typedef struct {
+    const char *jid;    /* XmppAddr bare JID, or NULL when absent */
+    const char *domain; /* matched certificate domain, or NULL */
+    const char *cn;     /* certificate common name, or NULL */
+} xa_cert_identity;
+
+typedef struct {
+    int64_t id;
+    int64_t ts;
+    char *actor;
+    char *action;
+    char *target;
+    char *reason; /* NULL when unset */
+    char *detail; /* NULL when unset */
+} xa_audit_entry;
+
+void xa_audit_entry_list_free(xa_audit_entry *items, size_t count);
+
+xa_status xa_auth_scram_lookup(xa_db *db, const char *prepared_localpart,
+                               const char *domain_or_null, xa_scram_mech mech,
+                               xa_scram_verifier *out, xa_error *err);
+xa_status xa_auth_external_check(xa_db *db, const char *authzid,
+                                 const xa_cert_identity *identity, int *allowed,
+                                 xa_error *err);
+xa_status xa_auth_bind_check(xa_db *db, const char *bare_jid, int *allowed,
+                             xa_error *err);
+xa_status xa_audit_query(xa_db *db, const char *actor, int64_t after_id,
+                         size_t limit, xa_audit_entry **out, size_t *count,
+                         xa_error *err);
+
 #ifdef __cplusplus
 }
 #endif
