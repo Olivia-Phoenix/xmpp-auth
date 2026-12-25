@@ -5,14 +5,6 @@
 #include "internal.h"
 #include "sqlite/xa_sqlite.h"
 
-static int auth_localpart_valid(const char *localpart) {
-    size_t len;
-
-    if (localpart == NULL) return 0;
-    len = strlen(localpart);
-    return len >= 1 && len <= 1023;
-}
-
 xa_status xa_auth_scram_lookup(xa_db *db, const char *prepared_localpart,
                               const char *domain_or_null, xa_scram_mech mech,
                               xa_scram_verifier *out, xa_error *err) {
@@ -26,7 +18,7 @@ xa_status xa_auth_scram_lookup(xa_db *db, const char *prepared_localpart,
 
     if (err != NULL) xa_error_clear(err);
     if (out != NULL) memset(out, 0, sizeof *out);
-    if (db == NULL || !auth_localpart_valid(prepared_localpart) || out == NULL ||
+    if (db == NULL || !xa__localpart_valid(prepared_localpart) || out == NULL ||
         (mech != XA_SCRAM_SHA_1 && mech != XA_SCRAM_SHA_256)) {
         xa__seterr(err, XA_INVALID_ARGUMENT,
                    "database, localpart, mechanism and out are required");
@@ -93,6 +85,8 @@ xa_status xa_auth_external_check(xa_db *db, const char *authzid,
                                  const xa_cert_identity *identity, int *allowed,
                                  xa_error *err) {
     char canon[XA_JID_BUF];
+    char cert_jid[XA_JID_BUF];
+    char cert_domain[XA_DOMAIN_BUF];
     xa_status status;
     int found = 0;
     int active = 0;
@@ -116,14 +110,20 @@ xa_status xa_auth_external_check(xa_db *db, const char *authzid,
             if (status == XA_OK && found && active) {
                 if (identity->jid != NULL) {
                     /* XmppAddr takes strict precedence: no explicit binding
-                     * is consulted even when the CN matches one. */
-                    *allowed = strcmp(identity->jid, authzid) == 0 ? 1 : 0;
-                } else if (identity->cn != NULL && identity->domain != NULL) {
+                     * is consulted even when the CN matches one. Both sides
+                     * are canonical bare JIDs. */
+                    if (xa__jid_canonical(identity->jid, cert_jid,
+                                          sizeof cert_jid, NULL, 0, NULL, 0,
+                                          NULL) == XA_OK)
+                        *allowed = strcmp(cert_jid, canon) == 0 ? 1 : 0;
+                } else if (identity->cn != NULL && identity->domain != NULL &&
+                           xa__domain_canonical(identity->domain, cert_domain,
+                                                sizeof cert_domain, NULL) ==
+                               XA_OK) {
                     int exists = 0;
 
                     status = xa__store_auth_cert_binding_exists(
-                        db, account_id, identity->cn, identity->domain, &exists,
-                        err);
+                        db, account_id, identity->cn, cert_domain, &exists, err);
                     if (status == XA_OK && exists) *allowed = 1;
                 }
             }

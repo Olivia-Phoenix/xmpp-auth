@@ -5,13 +5,7 @@
 #include "../scram.h"
 #include "sqlite3.h"
 #include "xa_sqlite.h"
-
-static xa_status prepare_sql(xa_db *db, const char *sql, sqlite3_stmt **out,
-                             xa_error *err) {
-    if (sqlite3_prepare_v2(db->conn, sql, -1, out, NULL) != SQLITE_OK)
-        return xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
-    return XA_OK;
-}
+#include "xa_sqlite_util.h"
 
 static int column_is_active(sqlite3_stmt *st, int col) {
     const unsigned char *state = sqlite3_column_text(st, col);
@@ -36,7 +30,7 @@ xa_status xa__store_auth_account_by_localpart(xa_db *db, const char *domain,
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid auth request");
         return XA_INVALID_ARGUMENT;
     }
-    status = prepare_sql(db,
+    status = xa__sqlite_prepare(db,
         "SELECT id, state FROM accounts WHERE domain = ?1 AND localpart = ?2",
         &st, err);
     if (status != XA_OK) return status;
@@ -76,7 +70,7 @@ xa_status xa__store_auth_account_by_jid(xa_db *db, const char *jid, int *found,
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid auth request");
         return XA_INVALID_ARGUMENT;
     }
-    status = prepare_sql(db, "SELECT id, state FROM accounts WHERE jid = ?1",
+    status = xa__sqlite_prepare(db, "SELECT id, state FROM accounts WHERE jid = ?1",
                          &st, err);
     if (status != XA_OK) return status;
     if (sqlite3_bind_text(st, 1, jid, -1, SQLITE_TRANSIENT) != SQLITE_OK) {
@@ -114,7 +108,7 @@ xa_status xa__store_auth_scram_load(xa_db *db, int64_t account_id,
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid scram request");
         return XA_INVALID_ARGUMENT;
     }
-    status = prepare_sql(db,
+    status = xa__sqlite_prepare(db,
         "SELECT salt, iterations, stored_key, server_key "
         "FROM scram_credentials WHERE account_id = ?1 AND mechanism = ?2",
         &st, err);
@@ -177,7 +171,7 @@ xa_status xa__store_auth_cert_binding_exists(xa_db *db, int64_t account_id,
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid auth request");
         return XA_INVALID_ARGUMENT;
     }
-    status = prepare_sql(db,
+    status = xa__sqlite_prepare(db,
         "SELECT 1 FROM cert_bindings WHERE account_id = ?1 AND cn = ?2 "
         "AND domain = ?3", &st, err);
     if (status != XA_OK) return status;

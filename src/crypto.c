@@ -111,6 +111,7 @@ void xa__sha1(const uint8_t *data, size_t len, uint8_t out[20]) {
     sha1_init(&c);
     sha1_update(&c, data, len);
     sha1_final(&c, out);
+    memset(&c, 0, sizeof c);
 }
 
 /* ---------- SHA-256 ---------- */
@@ -225,6 +226,7 @@ void xa__sha256(const uint8_t *data, size_t len, uint8_t out[32]) {
     sha256_init(&c);
     sha256_update(&c, data, len);
     sha256_final(&c, out);
+    memset(&c, 0, sizeof c);
 }
 
 /* ---------- HMAC ---------- */

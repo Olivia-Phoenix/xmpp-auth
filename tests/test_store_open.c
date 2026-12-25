@@ -6,6 +6,7 @@
 #include "sqlite3.h"
 #include "sync.h"
 #include "test_util.h"
+#include "xmpp_auth.h"
 #include "xmpp_auth_sqlite.h"
 
 static int exec_sql(sqlite3 *conn, const char *sql) {
@@ -136,6 +137,29 @@ static int check_schema(const char *path) {
                  "SELECT COUNT(*) FROM role_grants WHERE scope_role_id != 0",
                  &n) == 0);
     T_ASSERT(n == 0);
+    T_ASSERT(query_int(conn,
+                 "SELECT COUNT(*) FROM role_grants rg "
+                 "JOIN roles r ON r.id = rg.role_id WHERE r.name = 'admin'",
+                 &n) == 0);
+    T_ASSERT(n == 25);
+    T_ASSERT(query_int(conn,
+                 "SELECT COUNT(*) FROM role_grants rg "
+                 "JOIN roles r ON r.id = rg.role_id WHERE r.name = 'admin' "
+                 "AND rg.grant_name NOT LIKE 'limit.%' "
+                 "AND (rg.value IS NOT NULL OR rg.scope_role_id != 0)",
+                 &n) == 0);
+    T_ASSERT(n == 0);
+    for (size_t i = 0; i < xa_grant_count(); i++) {
+        char sql[256];
+        const xa_grant_info *g = xa_grant_at(i);
+        T_ASSERT(g != NULL);
+        snprintf(sql, sizeof sql,
+                 "SELECT COUNT(*) FROM role_grants rg "
+                 "JOIN roles r ON r.id = rg.role_id WHERE r.name = 'admin' "
+                 "AND rg.grant_name = '%s'", g->name);
+        T_ASSERT(query_int(conn, sql, &n) == 0);
+        T_ASSERT(n == 1);
+    }
 
     T_ASSERT(query_int(conn, "SELECT COUNT(*) FROM domains", &n) == 0);
     T_ASSERT(n == 0);
@@ -206,6 +230,71 @@ static int check_tx_helpers(const char *path, xa_db *db) {
     return 0;
 }
 
+static int check_admin_reseed(const char *path) {
+    xa_db *db = NULL;
+    xa_error err;
+    sqlite3 *conn = NULL;
+    sqlite3_int64 n = -1;
+    sqlite3_int64 version = -1;
+
+    /* A missing builtin grant (as after a catalogue growth or damage). */
+    T_ASSERT(raw_open(path, &conn) == 0);
+    T_ASSERT(exec_sql(conn,
+        "DELETE FROM role_grants WHERE grant_name = 'msg.send' "
+        "AND role_id = (SELECT id FROM roles WHERE name = 'admin')") == 0);
+    T_ASSERT(query_int(conn, "SELECT version FROM policy_version", &version) == 0);
+    sqlite3_close(conn);
+
+    /* Opening an existing store restores missing grants and bumps the version
+     * so warm caches in other handles recompile. */
+    xa_error_clear(&err);
+    T_ASSERT(xa_sqlite_open(path, &db, &err) == XA_OK);
+    xa_close(db);
+    T_ASSERT(raw_open(path, &conn) == 0);
+    T_ASSERT(query_int(conn,
+        "SELECT COUNT(*) FROM role_grants rg JOIN roles r ON r.id = rg.role_id "
+        "WHERE r.name = 'admin' AND rg.grant_name = 'msg.send'", &n) == 0);
+    T_ASSERT(n == 1);
+    T_ASSERT(query_int(conn, "SELECT version FROM policy_version", &n) == 0);
+    T_ASSERT(n == version + 1);
+    sqlite3_close(conn);
+
+    /* A further open with nothing missing writes nothing and keeps the version. */
+    xa_error_clear(&err);
+    T_ASSERT(xa_sqlite_open(path, &db, &err) == XA_OK);
+    xa_close(db);
+    T_ASSERT(raw_open(path, &conn) == 0);
+    T_ASSERT(query_int(conn, "SELECT version FROM policy_version", &n) == 0);
+    T_ASSERT(n == version + 1);
+    sqlite3_close(conn);
+    return 0;
+}
+
+typedef struct {
+    const char *path;
+    xa_status status;
+} open_arg;
+
+static unsigned XA_THREAD_CALL open_thread_fn(void *arg) {
+    open_arg *a = (open_arg *)arg;
+    xa_db *db = NULL;
+    xa_error err;
+
+    a->status = xa_sqlite_open(a->path, &db, &err);
+    xa_close(db);
+    return 0;
+}
+
+static void remove_db_files(const char *path) {
+    char aux[700];
+
+    remove(path);
+    snprintf(aux, sizeof aux, "%s-wal", path);
+    remove(aux);
+    snprintf(aux, sizeof aux, "%s-shm", path);
+    remove(aux);
+}
+
 static unsigned XA_THREAD_CALL thread_fn(void *arg) {
     int *value = (int *)arg;
     *value = 42;
@@ -256,6 +345,31 @@ int main(void) {
     T_ASSERT(check_schema(path) == 0);
     T_ASSERT(check_tx_helpers(path, db) == 0);
     xa_close(db);
+
+    /* Builtin admin grants are restored and versioned when missing. */
+    T_ASSERT(check_admin_reseed(path) == 0);
+
+    /* Concurrent first opens of one fresh file both succeed. */
+    {
+        open_arg a1;
+        open_arg a2;
+        xa_thread t1;
+        xa_thread t2;
+
+        xa_test_path("store_open_race", path, sizeof path);
+        remove_db_files(path);
+        a1.path = path;
+        a1.status = XA_UNAVAILABLE;
+        a2.path = path;
+        a2.status = XA_UNAVAILABLE;
+        T_ASSERT(xa_thread_start(&t1, open_thread_fn, &a1) == 0);
+        T_ASSERT(xa_thread_start(&t2, open_thread_fn, &a2) == 0);
+        xa_thread_join(&t1);
+        xa_thread_join(&t2);
+        T_ASSERT(a1.status == XA_OK);
+        T_ASSERT(a2.status == XA_OK);
+        T_ASSERT(check_schema(path) == 0);
+    }
 
     /* An unknown schema version is refused. */
     xa_test_path("store_open_v99", path, sizeof path);

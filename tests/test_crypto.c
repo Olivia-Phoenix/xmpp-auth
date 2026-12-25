@@ -49,7 +49,8 @@ int main(void) {
                     (const uint8_t *)"what do ya want for nothing?", 28, out);
     T_ASSERT(hex_eq(out, 32, "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"));
 
-    /* RFC 4231 cases 6 and 7: keys longer than the hash block size. */
+    /* Long keys (key longer than the hash block size): SHA-1 vectors are
+ * RFC 2202 cases 6 and 7; SHA-256 vectors are RFC 4231 cases 6 and 7. */
     uint8_t key80[80];
     memset(key80, 0xaa, sizeof(key80));
     const char *rfc_msg1 = "Test Using Larger Than Block-Size Key - Hash Key First";

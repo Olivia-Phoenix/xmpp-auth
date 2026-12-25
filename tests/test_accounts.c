@@ -102,6 +102,8 @@ static int case_create_and_scram(void) {
                                &err) == XA_INVALID_ARGUMENT);
     T_ASSERT(xa_account_create(db, "admin@d.example", "a@b@c", NULL, NULL, 112,
                                &err) == XA_INVALID_ARGUMENT);
+    T_ASSERT(xa_account_create(db, "admin@d.example", "bad/name@d.example", NULL,
+                               NULL, 112, &err) == XA_INVALID_ARGUMENT);
     T_ASSERT(xa_account_create(db, "admin@d.example", "", NULL, NULL, 112,
                                &err) == XA_INVALID_ARGUMENT);
     T_ASSERT(xa_account_create(db, "admin@d.example", "badpw@d.example", NULL, "",
@@ -555,7 +557,25 @@ static const char CEILING_FIXTURE[] =
     "WHERE a.jid='power@d.example' AND r.name='admin';"
     "INSERT INTO account_roles(account_id,role_id,assigned_at,assigned_by) "
     "SELECT a.id,r.id,1,'fixture' FROM accounts a, roles r "
-    "WHERE a.jid='assigner@d.example' AND r.name='assigner';";
+    "WHERE a.jid='assigner@d.example' AND r.name='assigner';"
+    "INSERT INTO roles(name,builtin) VALUES('wide',0),('narrow',0),('tgtrole',0);"
+    "INSERT INTO role_grants(role_id,grant_name,scope_role_id,value) "
+    "SELECT id,'role.assign',0,NULL FROM roles WHERE name='wide';"
+    "INSERT INTO role_grants(role_id,grant_name,scope_role_id,value) "
+    "SELECT n.id,'role.assign',g.id,NULL FROM roles n, roles g "
+    "WHERE n.name='narrow' AND g.name='guest';"
+    "INSERT INTO role_grants(role_id,grant_name,scope_role_id,value) "
+    "SELECT t.id,'role.assign',m.id,NULL FROM roles t, roles m "
+    "WHERE t.name='tgtrole' AND m.name='member';"
+    "INSERT INTO accounts(domain,localpart,jid,state,admin,created_at) VALUES"
+    "('d.example','wide','wide@d.example','active',0,1),"
+    "('d.example','narrow','narrow@d.example','active',0,1),"
+    "('d.example','tgted','tgted@d.example','active',0,1);"
+    "INSERT INTO account_roles(account_id,role_id,assigned_at,assigned_by) "
+    "SELECT a.id,r.id,1,'fixture' FROM accounts a, roles r "
+    "WHERE (a.jid='wide@d.example' AND r.name='wide') "
+    "OR (a.jid='narrow@d.example' AND r.name='narrow') "
+    "OR (a.jid='tgted@d.example' AND r.name='tgtrole');";
 
 static int case_ceiling(void) {
     char path[512];
@@ -653,6 +673,15 @@ static int case_ceiling(void) {
     T_ASSERT(xa_account_disable(db, "help2@d.example", "ghost@d.example", 350,
                                 &err) == XA_NOT_FOUND);
 
+    /* Scoped-subset edge: a NULL-scope role.assign covers a target holding a
+     * named-scope role.assign; a narrower named scope does not. */
+    T_ASSERT(xa_role_assign(db, "wide@d.example", "tgted@d.example", "guest",
+                            400, &err) == XA_OK);
+    T_ASSERT(xa_role_unassign(db, "admin@d.example", "tgted@d.example", "guest",
+                              401, &err) == XA_OK);
+    T_ASSERT(xa_role_assign(db, "narrow@d.example", "tgted@d.example", "guest",
+                            402, &err) == XA_PERMISSION);
+
     xa_close(db);
     return 0;
 }
@@ -680,7 +709,7 @@ static int case_cert_bindings(void) {
         "(SELECT id FROM accounts WHERE jid='bob@d.example')") == 1);
     T_ASSERT(xa_fx_int(path,
         "SELECT COUNT(*) FROM audit WHERE action='account.cert.bind' "
-        "AND target='bob@d.example'") == 1);
+        "AND target='bob@d.example' AND detail='bob-laptop@d.example'") == 1);
 
     /* (cn, domain) is unique across all accounts. */
     T_ASSERT(xa_account_bind_cert(db, "admin@d.example", "carol@d.example",
@@ -718,7 +747,7 @@ static int case_cert_bindings(void) {
     T_ASSERT(xa_fx_int(path, "SELECT COUNT(*) FROM cert_bindings") == 1);
     T_ASSERT(xa_fx_int(path,
         "SELECT COUNT(*) FROM audit WHERE action='account.cert.unbind' "
-        "AND target='bob@d.example'") == 1);
+        "AND target='bob@d.example' AND detail='bob-laptop@d.example'") == 1);
     T_ASSERT(xa_account_unbind_cert(db, "admin@d.example", "bob@d.example",
                                     "bob-laptop", "d.example", 156, &err) ==
              XA_NOT_FOUND);

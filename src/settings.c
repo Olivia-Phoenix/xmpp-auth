@@ -28,41 +28,6 @@ static int is_ttl_key(const char *key) {
            strcmp(key, "invite.max_ttl_seconds") == 0;
 }
 
-static int parse_int64_strict(const char *text, int64_t *out) {
-    int negative = 0;
-    size_t i = 0;
-    unsigned long long magnitude = 0;
-
-    if (text == NULL || text[0] == '\0') return 0;
-    if (text[0] == '-') {
-        negative = 1;
-        i = 1;
-        if (text[i] == '\0') return 0;
-    } else if (text[0] == '+') {
-        i = 1;
-        if (text[i] == '\0') return 0;
-    }
-    for (; text[i] != '\0'; i++) {
-        unsigned char c = (unsigned char)text[i];
-        unsigned long long digit;
-        if (c < '0' || c > '9') return 0;
-        digit = (unsigned long long)(c - '0');
-        if (magnitude > (9223372036854775807ULL - digit) / 10ULL) return 0;
-        magnitude = magnitude * 10ULL + digit;
-    }
-    if (negative) {
-        if (magnitude > 9223372036854775808ULL) return 0;
-        if (magnitude == 9223372036854775808ULL) {
-            *out = INT64_MIN;
-            return 1;
-        }
-        *out = -(int64_t)magnitude;
-    } else {
-        *out = (int64_t)magnitude;
-    }
-    return 1;
-}
-
 xa_status xa_setting_get(xa_db *db, const char *key, char *out, size_t cap,
                          int *is_set, xa_error *err) {
     char *value = NULL;
@@ -112,7 +77,10 @@ xa_status xa_setting_get(xa_db *db, const char *key, char *out, size_t cap,
 xa_status xa_settings_list(xa_db *db, xa_setting **out, size_t *count,
                            xa_error *err) {
     xa_setting *items = NULL;
+    char **keys = NULL;
+    char **values = NULL;
     size_t total = xa_setting_count();
+    size_t stored = 0;
     xa_status status;
 
     if (err != NULL) xa_error_clear(err);
@@ -130,27 +98,25 @@ xa_status xa_settings_list(xa_db *db, xa_setting **out, size_t *count,
 
     xa__db_lock(db);
     status = xa__tx_begin_read(db, err);
+    if (status == XA_OK)
+        status = xa__store_settings_load(db, &keys, &values, &stored, err);
     for (size_t i = 0; status == XA_OK && i < total; i++) {
         const xa_setting_info *info = xa_setting_at(i);
-        char *key;
-        char *value = NULL;
-        int is_set = 0;
 
-        key = (char *)malloc(strlen(info->key) + 1);
-        if (key == NULL) {
+        items[i].key = (char *)malloc(strlen(info->key) + 1);
+        if (items[i].key == NULL) {
             xa__seterr(err, XA_NO_MEMORY, "out of memory");
             status = XA_NO_MEMORY;
             break;
         }
-        memcpy(key, info->key, strlen(info->key) + 1);
-        items[i].key = key;
-        status = xa__store_setting_get(db, key, &value, &is_set, err);
-        if (status != XA_OK) {
-            free(value);
-            break;
+        memcpy(items[i].key, info->key, strlen(info->key) + 1);
+        for (size_t j = 0; j < stored; j++) {
+            if (strcmp(keys[j], info->key) == 0) {
+                items[i].value = values[j];
+                values[j] = NULL;
+                break;
+            }
         }
-        items[i].value = is_set ? value : NULL;
-        if (!is_set) free(value);
     }
     if (status == XA_OK) {
         status = xa__tx_commit(db, err);
@@ -164,6 +130,12 @@ xa_status xa_settings_list(xa_db *db, xa_setting **out, size_t *count,
         items = NULL;
     }
     xa__db_unlock(db);
+    for (size_t j = 0; j < stored; j++) {
+        free(keys[j]);
+        free(values[j]);
+    }
+    free(keys);
+    free(values);
     if (status == XA_OK) {
         *out = items;
         *count = total;
@@ -224,6 +196,11 @@ static xa_status validate_and_write_setting(xa_db *db, const xa_setting_info *in
             xa__seterr(err, XA_INVALID_ARGUMENT, "invalid role name");
             return XA_INVALID_ARGUMENT;
         }
+        if (strcmp(value_or_null, "admin") == 0) {
+            xa__seterr(err, XA_INVALID_ARGUMENT,
+                       "builtin admin role cannot be the default role");
+            return XA_INVALID_ARGUMENT;
+        }
         {
             int found = 0;
             int64_t role_id = 0;
@@ -248,7 +225,7 @@ static xa_status validate_and_write_setting(xa_db *db, const xa_setting_info *in
     }
     {
         int64_t parsed = 0;
-        if (!parse_int64_strict(value_or_null, &parsed)) {
+        if (!xa__parse_int64_digits(value_or_null, &parsed)) {
             xa__seterr(err, XA_INVALID_ARGUMENT, "invalid integer value");
             return XA_INVALID_ARGUMENT;
         }
@@ -267,7 +244,7 @@ static xa_status validate_and_write_setting(xa_db *db, const xa_setting_info *in
             status = xa__store_setting_get(db, other, &other_value, &other_set, err);
             if (status != XA_OK) return status;
             if (other_set) {
-                if (!parse_int64_strict(other_value, &other_parsed)) {
+                if (!xa__parse_int64_digits(other_value, &other_parsed)) {
                     free(other_value);
                     xa__seterr(err, XA_UNAVAILABLE, "invalid stored TTL setting");
                     return XA_UNAVAILABLE;

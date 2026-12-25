@@ -555,10 +555,17 @@ static int case_null_policy(void) {
     xa_policy_free(p);
     p = NULL;
 
-    p = (xa_policy *)(void *)&err;
-    T_ASSERT(xa_policy_open(NULL, "dana@d.example", &p, &err) == XA_INVALID_ARGUMENT);
-    T_ASSERT(p == NULL);
-    T_ASSERT(err.code == XA_INVALID_ARGUMENT);
+    {
+        xa_policy *sentinel = NULL;
+
+        T_ASSERT(xa_policy_open(db, "dana@d.example", &sentinel, &err) == XA_OK);
+        p = sentinel;
+        T_ASSERT(xa_policy_open(NULL, "dana@d.example", &p, &err) ==
+                 XA_INVALID_ARGUMENT);
+        T_ASSERT(p == NULL);
+        T_ASSERT(err.code == XA_INVALID_ARGUMENT);
+        xa_policy_free(sentinel);
+    }
     T_ASSERT(xa_policy_open(db, NULL, &p, &err) == XA_INVALID_ARGUMENT);
     T_ASSERT(p == NULL);
     T_ASSERT(xa_policy_open(db, "", &p, &err) == XA_INVALID_ARGUMENT);
@@ -624,6 +631,65 @@ static int case_canonical_jid(void) {
     return 0;
 }
 
+static int case_admin_ignores_sanction(void) {
+    char path[512];
+    xa_db *db = NULL;
+    xa_policy *p = NULL;
+    xa_error err;
+
+    T_ASSERT(fresh_db("policy_eval_admin_sanction", path, sizeof path, &db) ==
+             XA_OK);
+    xa_fx_exec(path,
+        DOMAIN_D
+        "INSERT INTO accounts(id,domain,localpart,jid,state,admin,created_at) "
+        "VALUES(1,'d.example','root','root@d.example','active',1,1);"
+        "INSERT INTO sanctions(id,account_id,issued_by,reason,created_at,expires_at) "
+        "VALUES(1,1,'admin@d.example','test',1,1000);"
+        "INSERT INTO overlays(id,account_id,sanction_id,room_allowlist_active) "
+        "VALUES(1,1,1,1);"
+        "INSERT INTO overlay_entries(overlay_id,kind,grant_name,value,room_jid) VALUES"
+        "(1,'deny','msg.send',0,''),(1,'limit','limit.msg_per_min',2,''),"
+        "(1,'room','',0,'lobby@d.example');");
+
+    T_ASSERT(xa_policy_open(db, "root@d.example", &p, &err) == XA_OK);
+    T_ASSERT(xa_policy_can(p, "msg.send", NULL, 500) == 1);
+    T_ASSERT(xa_policy_can(p, "room.join", "other@d.example", 500) == 1);
+    T_ASSERT(xa_policy_limit(p, "limit.msg_per_min", 500) == XA_LIMIT_UNLIMITED);
+    xa_policy_free(p);
+    xa_close(db);
+    return 0;
+}
+
+static int case_invalid_ceiling_setting(void) {
+    char path[512];
+    xa_db *db = NULL;
+    xa_policy *p = NULL;
+    xa_error err;
+
+    T_ASSERT(fresh_db("policy_eval_bad_ceiling", path, sizeof path, &db) ==
+             XA_OK);
+    xa_fx_exec(path,
+        DOMAIN_D
+        "INSERT INTO accounts(id,domain,localpart,jid,state,admin,created_at) "
+        "VALUES(1,'d.example','dana','dana@d.example','active',0,1);"
+        "INSERT INTO settings(key,value) VALUES('ceiling.msg_per_min','-1');");
+    T_ASSERT(xa_policy_open(db, "dana@d.example", &p, &err) == XA_UNAVAILABLE);
+    T_ASSERT(p == NULL);
+
+    xa_fx_exec(path, "UPDATE settings SET value = '+5' WHERE key = 'ceiling.msg_per_min';");
+    T_ASSERT(xa_policy_open(db, "dana@d.example", &p, &err) == XA_UNAVAILABLE);
+
+    xa_fx_exec(path, "UPDATE settings SET value = ' 5' WHERE key = 'ceiling.msg_per_min';");
+    T_ASSERT(xa_policy_open(db, "dana@d.example", &p, &err) == XA_UNAVAILABLE);
+
+    xa_fx_exec(path, "UPDATE settings SET value = '5' WHERE key = 'ceiling.msg_per_min';");
+    T_ASSERT(xa_policy_open(db, "dana@d.example", &p, &err) == XA_OK);
+    T_ASSERT(xa_policy_limit(p, "limit.msg_per_min", 1) == 0);
+    xa_policy_free(p);
+    xa_close(db);
+    return 0;
+}
+
 int main(void) {
     T_ASSERT(case_unknown_and_no_roles() == 0);
     T_ASSERT(case_union() == 0);
@@ -638,5 +704,7 @@ int main(void) {
     T_ASSERT(case_worked_example() == 0);
     T_ASSERT(case_null_policy() == 0);
     T_ASSERT(case_canonical_jid() == 0);
+    T_ASSERT(case_admin_ignores_sanction() == 0);
+    T_ASSERT(case_invalid_ceiling_setting() == 0);
     return 0;
 }

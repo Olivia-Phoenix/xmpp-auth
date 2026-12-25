@@ -16,11 +16,19 @@
 #include <bcrypt.h>
 
 int xa__random_bytes(void *buf, size_t len) {
+    PUCHAR p = (PUCHAR)buf;
+
     if (buf == NULL && len > 0) return -1;
-    if (len == 0) return 0;
-    NTSTATUS st = BCryptGenRandom(NULL, (PUCHAR)buf, (ULONG)len,
-                                  BCRYPT_USE_SYSTEM_PREFERRED_RNG);
-    return st == 0 ? 0 : -1;
+    /* BCryptGenRandom takes a ULONG length; fill large requests in chunks. */
+    while (len > 0) {
+        ULONG chunk = len > 0x40000000u ? 0x40000000u : (ULONG)len;
+
+        if (BCryptGenRandom(NULL, p, chunk, BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0)
+            return -1;
+        p += chunk;
+        len -= chunk;
+    }
+    return 0;
 }
 #else
 #include <sys/random.h>

@@ -6,6 +6,11 @@
 
 #include "sync.h"
 
+#ifndef _WIN32
+#include <errno.h>
+#include <time.h>
+#endif
+
 typedef struct {
     xa_thread_fn fn;
     void *arg;
@@ -27,6 +32,10 @@ void xa_mutex_unlock(xa_mutex *m) {
 
 void xa_mutex_destroy(xa_mutex *m) {
     (void)m;
+}
+
+void xa_sleep_ms(unsigned ms) {
+    Sleep(ms);
 }
 
 void xa_ref_init(xa_refcount *r, long value) {
@@ -90,6 +99,16 @@ void xa_mutex_unlock(xa_mutex *m) {
 
 void xa_mutex_destroy(xa_mutex *m) {
     (void)pthread_mutex_destroy(m);
+}
+
+void xa_sleep_ms(unsigned ms) {
+    struct timespec ts;
+
+    ts.tv_sec = (time_t)(ms / 1000u);
+    ts.tv_nsec = (long)(ms % 1000u) * 1000000L;
+    while (nanosleep(&ts, &ts) != 0 && errno == EINTR) {
+        /* Interrupted: nanosleep wrote the remaining time back into ts. */
+    }
 }
 
 void xa_ref_init(xa_refcount *r, long value) {

@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -595,9 +596,14 @@ static xa_status account_cert_change(xa_db *db, const char *actor,
     }
     status = xa__bump_version(db, err);
     if (status != XA_OK) goto rollback;
-    status = xa__audit(db, now_ms, actor_jid,
-                       bind ? "account.cert.bind" : "account.cert.unbind", canon,
-                       NULL, NULL, err);
+    {
+        char detail[1400];
+
+        snprintf(detail, sizeof detail, "%s@%s", cn, domain);
+        status = xa__audit(db, now_ms, actor_jid,
+                           bind ? "account.cert.bind" : "account.cert.unbind",
+                           canon, NULL, detail, err);
+    }
     if (status != XA_OK) goto rollback;
     status = xa__tx_commit(db, err);
     if (status == XA_OK) goto done;

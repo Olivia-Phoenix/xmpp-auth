@@ -29,5 +29,7 @@ int main(void) {
     T_ASSERT(strcmp(xa_setting_at(3)->key, "ceiling.msg_per_min") == 0);
     T_ASSERT(xa_setting_at(3)->kind == XA_SETTING_INT);
     T_ASSERT(strcmp(xa_setting_at(11)->key, "invite.max_ttl_seconds") == 0);
+    T_ASSERT(xa_grant_at(xa_grant_count()) == NULL);
+    T_ASSERT(xa_setting_at(xa_setting_count()) == NULL);
     return 0;
 }

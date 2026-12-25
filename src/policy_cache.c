@@ -125,6 +125,7 @@ xa_status xa__cache_policy_open(xa_db *db, const char *bare_jid,
     xa_status status;
 
     if (out != NULL) *out = NULL;
+    /* Defensive only: xa_policy_open() validates and canonicalizes first. */
     if (db == NULL || bare_jid == NULL || bare_jid[0] == '\0' || out == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT,
                    "database, bare JID and out are required");

@@ -50,6 +50,40 @@ typedef struct {
     size_t server_key_len;
 } xa_scram_verifier;
 
+/*
+ * Contract shared by every call in this header:
+ *
+ * Errors: functions return xa_status. When err is non-NULL it is cleared on
+ * success and holds code plus a NUL-terminated detail on failure. No
+ * function aborts on bad input.
+ *
+ * Ownership: strings and arrays returned through out/count are heap copies
+ * owned by the caller and released with the matching *_free or *_list_free
+ * (both NULL/zero safe). Structs filled directly through a caller pointer
+ * (xa_account_info, xa_role, xa_overlay, xa_scram_verifier, ...) are
+ * caller-owned.
+ *
+ * Time: every time-dependent call takes now_ms (UTC milliseconds). A
+ * sanction is active while now_ms < expires_at; expiry needs no write,
+ * timer or wakeup. Authorization checks (actor grants and reductions) use
+ * the now_ms passed to that call, including on read paths.
+ *
+ * JIDs: bare JIDs passed to account, role and policy entry points are
+ * canonicalized before lookup (domain lower-cased, localpart preserved);
+ * malformed JIDs yield an error, except the auth helpers, which treat them
+ * as a non-match (allowed = 0, XA_OK). Localparts and passwords are expected
+ * to be PRECIS-prepared by the caller.
+ *
+ * Snapshots: xa_policy_open returns an immutable, reference-counted snapshot
+ * reflecting every mutation committed before the open; it is lock-free to
+ * query and stays valid across later mutations and after xa_close. Cached
+ * snapshots can be shared between callers of one handle; never modify one.
+ *
+ * Tokens: xa_invitation_issue / xa_activation_issue return a single-use
+ * opaque token exactly once; only its SHA-256 hash is stored and no listing
+ * API returns token material.
+ */
+
 const char *xa_version(void);
 void xa_error_clear(xa_error *err);
 
@@ -207,6 +241,9 @@ typedef struct {
 void xa_invitation_free(xa_invitation *invitation);
 void xa_invitation_list_free(xa_invitation *items, size_t count);
 
+/* ttl_seconds == 0 uses setting invite.default_ttl_seconds; any other value
+ * must be 1..invite.max_ttl_seconds. The invitation is bound to one role and
+ * one registered domain. */
 xa_status xa_invitation_issue(xa_db *db, const char *actor, const char *role,
                               const char *domain, int64_t ttl_seconds,
                               int64_t now_ms, char token_out[XA_TOKEN_BUF],
@@ -308,6 +345,7 @@ xa_status xa_restriction_set(xa_db *db, const char *actor,
 xa_status xa_restriction_get(xa_db *db, const char *actor,
                              const char *account_jid, int64_t now_ms,
                              int *present, xa_overlay *out, xa_error *err);
+/* expires_at must be greater than now_ms; reason is mandatory. */
 xa_status xa_sanction_issue(xa_db *db, const char *actor,
                             const char *account_jid,
                             const xa_overlay_input *overlay, const char *reason,
@@ -320,6 +358,9 @@ xa_status xa_sanction_list(xa_db *db, const char *actor,
                            int64_t now_ms, xa_sanction **out, size_t *count,
                            xa_error *err);
 
+/* jid and domain are canonicalized before comparison; cn is compared
+ * byte-exact against stored certificate bindings. A non-NULL jid takes
+ * strict precedence: no CN binding is consulted for that certificate. */
 typedef struct {
     const char *jid;    /* XmppAddr bare JID, or NULL when absent */
     const char *domain; /* matched certificate domain, or NULL */

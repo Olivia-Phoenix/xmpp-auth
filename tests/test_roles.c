@@ -426,6 +426,15 @@ static int case_get_list_permissions(void) {
     items = NULL;
     count = 0;
 
+    /* role.manage alone (dave) may list roles too. */
+    xa_error_clear(&err);
+    T_ASSERT(xa_role_list(db, "dave@d.example", 0, &items, &count, &err) ==
+             XA_OK);
+    T_ASSERT(count == 4);
+    xa_role_list_free(items, count);
+    items = NULL;
+    count = 0;
+
     /* Nobody without role.manage or account.read may read or list roles. */
     xa_error_clear(&err);
     T_ASSERT(xa_role_get(db, "carol@d.example", "guest", 0, &role, &err) ==
@@ -440,8 +449,6 @@ static int case_get_list_permissions(void) {
     T_ASSERT(xa_role_list(db, "nobody@d.example", 0, &items, &count, &err) ==
              XA_PERMISSION);
     /* account.read does not grant role management. */
-    T_ASSERT(xa_role_create(db, "bob@d.example", "extra", 130, &err) ==
-             XA_PERMISSION);
     T_ASSERT(xa_role_create(db, "bob@d.example", "extra", 130, &err) ==
              XA_PERMISSION);
 
@@ -866,6 +873,63 @@ static int case_scoped_and_ceiling(void) {
     T_ASSERT(xa_role_assign(db, "admin@d.example", "eve@d.example", "guest",
                             141, &err) == XA_OK);
 
+    /* Scoped actor probing an unknown role gets PERMISSION, not NOT_FOUND. */
+    xa_error_clear(&err);
+    T_ASSERT(xa_role_assign(db, "alice@d.example", "bob@d.example", "ghost",
+                            137, &err) == XA_PERMISSION);
+
+    /* An active sanction denying role.assign blocks the scoped grant until
+     * it expires. */
+    {
+        static const char *const deny_assign[] = { "role.assign" };
+        xa_overlay_input ov;
+
+        memset(&ov, 0, sizeof ov);
+        ov.deny_grants = deny_assign;
+        ov.deny_count = 1;
+        xa_error_clear(&err);
+        T_ASSERT(xa_sanction_issue(db, "admin@d.example", "alice@d.example",
+                                   &ov, "cool off", 500, 130, NULL, &err) ==
+                 XA_OK);
+        T_ASSERT(xa_role_assign(db, "alice@d.example", "bob@d.example", "guest",
+                                200, &err) == XA_PERMISSION);
+        T_ASSERT(xa_role_assign(db, "alice@d.example", "bob@d.example", "guest",
+                                500, &err) == XA_OK);
+    }
+
+    /* Unassign also obeys the ceiling. */
+    xa_error_clear(&err);
+    T_ASSERT(xa_role_unassign(db, "dave@d.example", "eve@d.example", "creator",
+                              142, &err) == XA_PERMISSION);
+
+    xa_close(db);
+    return 0;
+}
+
+static int case_mixed_scope_sort(void) {
+    static const xa_grant_row mixed[] = {
+        { "invite.create", "guest", 0, 0 },
+        { "invite.create", NULL, 0, 0 }
+    };
+    char path[512];
+    xa_db *db = NULL;
+    xa_error err;
+    xa_role role;
+
+    T_ASSERT(setup_store("roles_mixed_scope", path, sizeof path, &db) == 0);
+    T_ASSERT(create_role(db, "guest") == 0);
+    T_ASSERT(create_role(db, "mixed") == 0);
+    T_ASSERT(xa_role_set_grants(db, "admin@d.example", "mixed", mixed, 2, 110,
+                                &err) == XA_OK);
+    xa_error_clear(&err);
+    T_ASSERT(xa_role_get(db, "admin@d.example", "mixed", 100, &role, &err) ==
+             XA_OK);
+    T_ASSERT(role.grant_count == 2);
+    T_ASSERT(strcmp(role.grants[0].grant, "invite.create") == 0);
+    T_ASSERT(role.grants[0].scope_role == NULL);
+    T_ASSERT(role.grants[1].scope_role != NULL);
+    T_ASSERT(strcmp(role.grants[1].scope_role, "guest") == 0);
+    xa_role_free(&role);
     xa_close(db);
     return 0;
 }
@@ -917,5 +981,6 @@ int main(void) {
     T_ASSERT(case_assignments() == 0);
     T_ASSERT(case_scoped_and_ceiling() == 0);
     T_ASSERT(case_live_template() == 0);
+    T_ASSERT(case_mixed_scope_sort() == 0);
     return 0;
 }

@@ -5,4 +5,7 @@
 
 void xa__seterr(xa_error *err, xa_status code, const char *detail);
 
+/* Strict non-negative decimal integer: digits only, no sign or whitespace. */
+int xa__parse_int64_digits(const char *text, int64_t *out);
+
 #endif

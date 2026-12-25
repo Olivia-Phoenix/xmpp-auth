@@ -40,7 +40,8 @@ typedef struct {
 } xa__store_limit_cap;
 
 typedef struct {
-    int64_t expires_at; /* 0 = standing overlay */
+    int64_t expires_at; /* meaningful only when !is_standing */
+    int is_standing;    /* 1 = account's standing restriction overlay */
     int has_room_allowlist;
     char **deny;
     size_t deny_count;
@@ -87,6 +88,9 @@ xa_status xa__store_setting_get(xa_db *db, const char *key, char **out,
                                 int *is_set, xa_error *err);
 xa_status xa__store_setting_set(xa_db *db, const char *key,
                                 const char *value_or_null, xa_error *err);
+/* Loads every settings row in one query; caller frees keys/values and items. */
+xa_status xa__store_settings_load(xa_db *db, char ***keys, char ***values,
+                                  size_t *count, xa_error *err);
 
 xa_status xa__store_accounts_empty(xa_db *db, int *empty, xa_error *err);
 xa_status xa__store_account_id_by_jid(xa_db *db, const char *jid, int *found,
@@ -210,8 +214,10 @@ typedef struct {
     int64_t expires_at;
     int64_t redeemed_at;         /* 0 = NULL */
     int64_t redeemed_account_id; /* 0 = NULL */
+    int has_redeemed;            /* 1 when redeemed_at IS NOT NULL */
     int64_t revoked_at;          /* 0 = NULL */
     char *revoked_by;            /* NULL = none */
+    int has_revoked;             /* 1 when revoked_at IS NOT NULL */
 } xa__store_invitation;
 
 void xa__store_invitation_free(xa__store_invitation *row);

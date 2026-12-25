@@ -3,6 +3,7 @@
 #include "../db_internal.h"
 #include "../internal.h"
 #include "../policy_cache.h"
+#include "../sync.h"
 #include "sqlite3.h"
 #include "xa_sqlite.h"
 
@@ -45,20 +46,34 @@ static int read_user_version(sqlite3 *conn, int *out) {
     return ok;
 }
 
+/* Switches the file to WAL. Another connection opening the same fresh file
+ * may briefly hold the lock this needs, so busy/locked outcomes are retried
+ * for about busy_timeout (5 s). Returns 1 when the journal mode is wal. */
 static int enable_wal(sqlite3 *conn) {
-    sqlite3_stmt *st = NULL;
-    int ok = 0;
+    for (int attempt = 0; attempt < 500; attempt++) {
+        sqlite3_stmt *st = NULL;
+        int rc = sqlite3_prepare_v2(conn, "PRAGMA journal_mode=WAL", -1, &st,
+                                    NULL);
+        int retry = 0;
+        int ok = 0;
 
-    if (sqlite3_prepare_v2(conn, "PRAGMA journal_mode=WAL", -1, &st, NULL) !=
-        SQLITE_OK)
-        return 0;
-    if (sqlite3_step(st) == SQLITE_ROW) {
-        const unsigned char *mode = sqlite3_column_text(st, 0);
-        if (mode != NULL && sqlite3_stricmp((const char *)mode, "wal") == 0)
-            ok = 1;
+        if (rc != SQLITE_OK) return 0;
+        rc = sqlite3_step(st);
+        if (rc == SQLITE_ROW) {
+            const unsigned char *mode = sqlite3_column_text(st, 0);
+            if (mode != NULL && sqlite3_stricmp((const char *)mode, "wal") == 0)
+                ok = 1;
+            else
+                retry = 1;
+        } else if (rc == SQLITE_BUSY || rc == SQLITE_LOCKED) {
+            retry = 1;
+        }
+        sqlite3_finalize(st);
+        if (ok) return 1;
+        if (!retry) return 0;
+        xa_sleep_ms(10);
     }
-    sqlite3_finalize(st);
-    return ok;
+    return 0;
 }
 
 static xa_status rollback_err(xa_db *db, xa_error *err) {
@@ -88,12 +103,63 @@ static xa_status migrate(xa_db *db, xa_error *err) {
     return XA_OK;
 }
 
-static xa_status seed_admin_role(xa_db *db, xa_error *err) {
+/* Ensures the built-in admin role holds every catalogued grant. An
+ * up-to-date store is checked read-only; missing rows are inserted in one
+ * write transaction, bumping policy_version unless the store was created by
+ * this open, so warm caches in other handles see newly catalogued grants. */
+static xa_status seed_admin_role(xa_db *db, int fresh, xa_error *err) {
     sqlite3_stmt *sel_role = NULL;
+    sqlite3_stmt *sel_grant = NULL;
     sqlite3_stmt *ins_grant = NULL;
     sqlite3_int64 role_id = 0;
     xa_status st = XA_OK;
     int rc;
+    int complete = 0;
+    int role_inserted = 0;
+    int inserted = 0;
+
+    rc = sqlite3_prepare_v2(db->conn,
+        "SELECT id FROM roles WHERE name = 'admin'", -1, &sel_role, NULL);
+    if (rc != SQLITE_OK) goto check_fail;
+    rc = sqlite3_step(sel_role);
+    if (rc == SQLITE_ROW) {
+        role_id = sqlite3_column_int64(sel_role, 0);
+    } else if (rc != SQLITE_DONE) {
+        goto check_fail;
+    }
+    sqlite3_finalize(sel_role);
+    sel_role = NULL;
+
+    if (role_id > 0) {
+        rc = sqlite3_prepare_v2(db->conn,
+            "SELECT 1 FROM role_grants WHERE role_id = ?1 AND grant_name = ?2 "
+            "AND scope_role_id = 0", -1, &sel_grant, NULL);
+        if (rc != SQLITE_OK) goto check_fail;
+        complete = 1;
+        for (size_t i = 0; i < xa_grant_count(); i++) {
+            const xa_grant_info *g = xa_grant_at(i);
+            if (g == NULL) {
+                sqlite3_finalize(sel_grant);
+                xa__seterr(err, XA_UNAVAILABLE, "invalid grant catalogue entry");
+                return XA_UNAVAILABLE;
+            }
+            sqlite3_reset(sel_grant);
+            sqlite3_clear_bindings(sel_grant);
+            if (sqlite3_bind_int64(sel_grant, 1, role_id) != SQLITE_OK ||
+                sqlite3_bind_text(sel_grant, 2, g->name, -1, SQLITE_TRANSIENT) !=
+                    SQLITE_OK)
+                goto check_fail;
+            rc = sqlite3_step(sel_grant);
+            if (rc == SQLITE_DONE) {
+                complete = 0;
+                break;
+            }
+            if (rc != SQLITE_ROW) goto check_fail;
+        }
+        sqlite3_finalize(sel_grant);
+        sel_grant = NULL;
+    }
+    if (complete) return XA_OK;
 
     if (!exec_ok(db->conn, "BEGIN IMMEDIATE"))
         return xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
@@ -101,6 +167,7 @@ static xa_status seed_admin_role(xa_db *db, xa_error *err) {
     if (!exec_ok(db->conn,
             "INSERT OR IGNORE INTO roles (name, builtin) VALUES ('admin', 1)"))
         goto fail;
+    role_inserted = sqlite3_changes(db->conn) > 0;
 
     rc = sqlite3_prepare_v2(db->conn,
         "SELECT id FROM roles WHERE name = 'admin'", -1, &sel_role, NULL);
@@ -116,7 +183,10 @@ static xa_status seed_admin_role(xa_db *db, xa_error *err) {
 
     for (size_t i = 0; i < xa_grant_count(); i++) {
         const xa_grant_info *g = xa_grant_at(i);
-        if (g == NULL) continue;
+        if (g == NULL) {
+            xa__seterr(err, XA_UNAVAILABLE, "invalid grant catalogue entry");
+            goto fail_noerr;
+        }
         sqlite3_reset(ins_grant);
         sqlite3_clear_bindings(ins_grant);
         if (sqlite3_bind_int64(ins_grant, 1, role_id) != SQLITE_OK ||
@@ -130,6 +200,13 @@ static xa_status seed_admin_role(xa_db *db, xa_error *err) {
                 goto fail;
         }
         if (sqlite3_step(ins_grant) != SQLITE_DONE) goto fail;
+        if (sqlite3_changes(db->conn) > 0) inserted += 1;
+    }
+
+    if (!fresh && (role_inserted || inserted > 0)) {
+        if (!exec_ok(db->conn,
+                "UPDATE policy_version SET version = version + 1 WHERE id = 1"))
+            goto fail;
     }
 
     sqlite3_finalize(sel_role);
@@ -146,6 +223,18 @@ fail:
     sqlite3_finalize(sel_role);
     sqlite3_finalize(ins_grant);
     (void)exec_ok(db->conn, "ROLLBACK");
+    return st;
+
+fail_noerr:
+    sqlite3_finalize(sel_role);
+    sqlite3_finalize(ins_grant);
+    (void)exec_ok(db->conn, "ROLLBACK");
+    return XA_UNAVAILABLE;
+
+check_fail:
+    st = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+    sqlite3_finalize(sel_role);
+    sqlite3_finalize(sel_grant);
     return st;
 }
 
@@ -206,12 +295,16 @@ xa_status xa_sqlite_open(const char *path, xa_db **out, xa_error *err) {
         st = xa__sqlite_err(conn, XA_UNAVAILABLE, err);
         goto fail;
     }
-    if (version == 0) {
-        st = migrate(db, err);
+    {
+        int fresh = version == 0;
+
+        if (fresh) {
+            st = migrate(db, err);
+            if (st != XA_OK) goto fail;
+        }
+        st = seed_admin_role(db, fresh, err);
         if (st != XA_OK) goto fail;
     }
-    st = seed_admin_role(db, err);
-    if (st != XA_OK) goto fail;
 
     *out = db;
     return XA_OK;
@@ -224,6 +317,8 @@ fail:
     return st;
 }
 
+/* Terminal call: must not race with other calls on the same handle, so the
+ * cache is cleared without taking db->mu (same contract as sqlite3_close). */
 void xa_close(xa_db *db) {
     if (db == NULL) return;
     xa__cache_clear(db);
@@ -364,7 +459,11 @@ xa_status xa__audit(xa_db *db, int64_t ts, const char *actor,
     }
     if (rc == SQLITE_OK) rc = sqlite3_step(st);
     if (rc != SQLITE_DONE) {
-        xa_status st_status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        /* Bind/step codes are reported directly; sqlite3_errmsg can be stale
+         * ("not an error") when a bind fails. */
+        xa_status st_status = rc == SQLITE_NOMEM ? XA_NO_MEMORY : XA_UNAVAILABLE;
+        xa__seterr(err, st_status,
+                   rc == SQLITE_NOMEM ? "out of memory" : sqlite3_errstr(rc));
         sqlite3_finalize(st);
         return st_status;
     }

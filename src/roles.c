@@ -442,16 +442,16 @@ static xa_status role_assignment_change(xa_db *db, const char *actor,
         status = XA_INVALID_ARGUMENT;
         goto rollback;
     }
+    if (!xa__policy_has_scoped(actor_pol, "role.assign", role, now_ms)) {
+        xa__seterr(err, XA_PERMISSION, "role is not assignable by actor");
+        status = XA_PERMISSION;
+        goto rollback;
+    }
     status = xa__store_role_info(db, role, &found, &role_id, NULL, err);
     if (status != XA_OK) goto rollback;
     if (!found) {
         xa__seterr(err, XA_NOT_FOUND, "unknown role");
         status = XA_NOT_FOUND;
-        goto rollback;
-    }
-    if (!xa__policy_has_scoped(actor_pol, "role.assign", role, now_ms)) {
-        xa__seterr(err, XA_PERMISSION, "role is not assignable by actor");
-        status = XA_PERMISSION;
         goto rollback;
     }
     status = xa__account_id_by_jid(db, canon, &account_id, err);

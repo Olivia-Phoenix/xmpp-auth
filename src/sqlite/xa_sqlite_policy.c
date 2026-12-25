@@ -1,4 +1,3 @@
-#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -6,24 +5,7 @@
 #include "../internal.h"
 #include "sqlite3.h"
 #include "xa_sqlite.h"
-
-static char *dup_text(const unsigned char *text, size_t len) {
-    char *copy = (char *)malloc(len + 1);
-    if (copy == NULL) return NULL;
-    if (len > 0) memcpy(copy, text, len);
-    copy[len] = '\0';
-    return copy;
-}
-
-static char *dup_column(sqlite3_stmt *st, int col) {
-    const unsigned char *text = sqlite3_column_text(st, col);
-    int bytes = sqlite3_column_bytes(st, col);
-    if (text == NULL) {
-        text = (const unsigned char *)"";
-        bytes = 0;
-    }
-    return dup_text(text, bytes > 0 ? (size_t)bytes : 0);
-}
+#include "xa_sqlite_util.h"
 
 xa_status xa__store_policy_account(xa_db *db, const char *bare_jid,
     int *found, int64_t *account_id, int *active, int *admin, xa_error *err) {
@@ -126,17 +108,14 @@ xa_status xa__store_policy_setting_int(xa_db *db, const char *key,
     if (rc == SQLITE_ROW) {
         const unsigned char *raw = sqlite3_column_text(st, 0);
         const char *text = raw != NULL ? (const char *)raw : "";
-        char *end = NULL;
-        long long parsed;
+        int64_t parsed = 0;
 
-        errno = 0;
-        parsed = strtoll(text, &end, 10);
-        if (errno != 0 || end == text || *end != '\0') {
+        if (!xa__parse_int64_digits(text, &parsed)) {
             xa__seterr(err, XA_UNAVAILABLE, "invalid integer setting value");
             status = XA_UNAVAILABLE;
         } else {
             *present = 1;
-            *out = (int64_t)parsed;
+            *out = parsed;
         }
     } else if (rc != SQLITE_DONE) {
         status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
@@ -207,14 +186,14 @@ xa_status xa__store_policy_grants(xa_db *db, int64_t account_id,
             cap = next_cap;
         }
         memset(&row, 0, sizeof row);
-        row.grant = dup_column(st, 0);
+        row.grant = xa__sqlite_dup_column(st, 0);
         if (row.grant == NULL) {
             xa__seterr(err, XA_NO_MEMORY, "out of memory");
             status = XA_NO_MEMORY;
             goto done;
         }
         if (sqlite3_column_type(st, 1) != SQLITE_NULL) {
-            row.scope_role = dup_column(st, 1);
+            row.scope_role = xa__sqlite_dup_column(st, 1);
             if (row.scope_role == NULL) {
                 free(row.grant);
                 xa__seterr(err, XA_NO_MEMORY, "out of memory");
@@ -256,15 +235,6 @@ void xa__store_policy_overlays_free(xa__store_overlay *overlays, size_t count) {
     free(overlays);
 }
 
-static int append_string(char ***items, size_t *count, char *value) {
-    char **grown = (char **)realloc(*items, (*count + 1) * sizeof *grown);
-    if (grown == NULL) return 0;
-    *items = grown;
-    (*items)[*count] = value;
-    *count += 1;
-    return 1;
-}
-
 static int append_cap(xa__store_limit_cap **items, size_t *count,
                       xa__store_limit_cap value) {
     xa__store_limit_cap *grown = (xa__store_limit_cap *)realloc(
@@ -296,7 +266,8 @@ xa_status xa__store_policy_overlays(xa_db *db, int64_t account_id,
 
     rc = sqlite3_prepare_v2(db->conn,
         "SELECT o.id, o.room_allowlist_active, COALESCE(s.expires_at, 0), "
-        "e.kind, e.grant_name, e.value, e.room_jid "
+        "e.kind, e.grant_name, e.value, e.room_jid, "
+        "CASE WHEN o.sanction_id IS NULL THEN 1 ELSE 0 END "
         "FROM overlays o "
         "LEFT JOIN sanctions s ON s.id = o.sanction_id "
         "LEFT JOIN overlay_entries e ON e.overlay_id = o.id "
@@ -335,22 +306,23 @@ xa_status xa__store_policy_overlays(xa_db *db, int64_t account_id,
             have_current = 1;
             overlays[current].expires_at =
                 (int64_t)sqlite3_column_int64(st, 2);
+            overlays[current].is_standing = sqlite3_column_int(st, 7) != 0;
             overlays[current].has_room_allowlist =
                 sqlite3_column_int(st, 1) != 0;
         }
         if (sqlite3_column_type(st, 3) != SQLITE_NULL) {
             const unsigned char *kind = sqlite3_column_text(st, 3);
             if (kind != NULL && strcmp((const char *)kind, "deny") == 0) {
-                char *grant = dup_column(st, 4);
+                char *grant = xa__sqlite_dup_column(st, 4);
                 if (grant == NULL) goto oom;
-                if (!append_string(&overlays[current].deny,
+                if (!xa__sqlite_append_string(&overlays[current].deny,
                         &overlays[current].deny_count, grant)) {
                     free(grant);
                     goto oom;
                 }
             } else if (kind != NULL && strcmp((const char *)kind, "limit") == 0) {
                 xa__store_limit_cap cap;
-                cap.grant = dup_column(st, 4);
+                cap.grant = xa__sqlite_dup_column(st, 4);
                 if (cap.grant == NULL) goto oom;
                 cap.value = (int64_t)sqlite3_column_int64(st, 5);
                 if (!append_cap(&overlays[current].limits,
@@ -359,9 +331,9 @@ xa_status xa__store_policy_overlays(xa_db *db, int64_t account_id,
                     goto oom;
                 }
             } else if (kind != NULL && strcmp((const char *)kind, "room") == 0) {
-                char *room = dup_column(st, 6);
+                char *room = xa__sqlite_dup_column(st, 6);
                 if (room == NULL) goto oom;
-                if (!append_string(&overlays[current].rooms,
+                if (!xa__sqlite_append_string(&overlays[current].rooms,
                         &overlays[current].room_count, room)) {
                     free(room);
                     goto oom;

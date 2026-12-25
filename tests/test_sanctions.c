@@ -1088,10 +1088,80 @@ static int case_read_paths_respect_sanction_expiry(void) {
     return 0;
 }
 
+static int case_overlay_interactions(void) {
+    static const char *const deny_send[] = { "msg.send" };
+    static const char *const deny_room_send[] = { "room.send" };
+    static const char *const bad_deny[] = { "limit.msg_per_min" };
+    char path[512];
+    xa_db *db = NULL;
+    xa_error err;
+    xa_overlay_input ov;
+    xa_overlay got;
+    xa_policy *p = NULL;
+    int present = 0;
+
+    T_ASSERT(setup_fixture("sanctions_overlay_interactions", path,
+                           sizeof path, &db) == 0);
+    xa_error_clear(&err);
+    memset(&ov, 0, sizeof ov);
+    ov.deny_grants = deny_send;
+    ov.deny_count = 1;
+    T_ASSERT(xa_sanction_issue(db, "admin@d.example", "dana@d.example", &ov,
+                               "cooldown", 1000, 100, NULL, &err) == XA_OK);
+
+    memset(&ov, 0, sizeof ov);
+    ov.deny_grants = deny_room_send;
+    ov.deny_count = 1;
+    T_ASSERT(xa_restriction_set(db, "admin@d.example", "dana@d.example", &ov,
+                                150, &err) == XA_OK);
+
+    /* An invalid replacement leaves the existing standing overlay intact. */
+    memset(&ov, 0, sizeof ov);
+    ov.deny_grants = bad_deny;
+    ov.deny_count = 1;
+    xa_error_clear(&err);
+    T_ASSERT(xa_restriction_set(db, "admin@d.example", "dana@d.example", &ov,
+                                160, &err) == XA_INVALID_ARGUMENT);
+    memset(&got, 0, sizeof got);
+    xa_error_clear(&err);
+    T_ASSERT(xa_restriction_get(db, "admin@d.example", "dana@d.example", 170,
+                                &present, &got, &err) == XA_OK);
+    T_ASSERT(present == 1);
+    T_ASSERT(got.deny_count == 1);
+    T_ASSERT(strcmp(got.deny_grants[0], "room.send") == 0);
+    xa_overlay_free(&got);
+
+    /* Standing restriction and sanction both apply. */
+    T_ASSERT(xa_policy_open(db, "dana@d.example", &p, &err) == XA_OK);
+    T_ASSERT(xa_policy_can(p, "msg.send", NULL, 200) == 0);
+    T_ASSERT(xa_policy_can(p, "room.send", NULL, 200) == 0);
+    T_ASSERT(xa_policy_can(p, "room.join", NULL, 200) == 1);
+    xa_policy_free(p);
+    p = NULL;
+
+    /* Clearing the standing restriction leaves the sanction overlay alone. */
+    T_ASSERT(xa_restriction_set(db, "admin@d.example", "dana@d.example", NULL,
+                                210, &err) == XA_OK);
+    T_ASSERT(xa_policy_open(db, "dana@d.example", &p, &err) == XA_OK);
+    T_ASSERT(xa_policy_can(p, "room.send", NULL, 220) == 1);
+    T_ASSERT(xa_policy_can(p, "msg.send", NULL, 220) == 0);
+    T_ASSERT(xa_policy_can(p, "msg.send", NULL, 1000) == 1);
+    xa_policy_free(p);
+    p = NULL;
+    T_ASSERT(xa_fx_int(path,
+        "SELECT COUNT(*) FROM sanctions WHERE account_id = "
+        "(SELECT id FROM accounts WHERE jid='dana@d.example') "
+        "AND lifted_at IS NULL AND expires_at = 1000") == 1);
+
+    xa_close(db);
+    return 0;
+}
+
 int main(void) {
     T_ASSERT(case_restrictions() == 0);
     T_ASSERT(case_sanctions() == 0);
     T_ASSERT(case_args_and_free() == 0);
     T_ASSERT(case_read_paths_respect_sanction_expiry() == 0);
+    T_ASSERT(case_overlay_interactions() == 0);
     return 0;
 }

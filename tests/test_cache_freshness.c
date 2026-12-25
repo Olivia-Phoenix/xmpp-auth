@@ -188,16 +188,14 @@ static int case_cross_process_disable(void) {
     normalize_slashes(path_cmd);
 #ifdef _WIN32
     /* cmd.exe strips the outermost quote pair, so wrap the whole line. */
-    written = snprintf(cmd, sizeof cmd,
-                       "\"\"%s\" \"%s\" disable \"root@d.example\" "
-                       "\"dana@d.example\" 500\"",
-                       helper, path_cmd);
+    const char *wrap = "\"";
 #else
-    written = snprintf(cmd, sizeof cmd,
-                       "\"%s\" \"%s\" disable \"root@d.example\" "
-                       "\"dana@d.example\" 500",
-                       helper, path_cmd);
+    const char *wrap = "";
 #endif
+    written = snprintf(cmd, sizeof cmd,
+                       "%s\"%s\" \"%s\" disable \"root@d.example\" "
+                       "\"dana@d.example\" 500%s",
+                       wrap, helper, path_cmd, wrap);
     T_ASSERT(written > 0 && (size_t)written < sizeof cmd);
     rc = system(cmd);
     T_ASSERT(rc == 0);
@@ -420,6 +418,104 @@ static int case_close_with_outstanding_snapshot(void) {
     return 0;
 }
 
+/* 9. Cache growth: opening more than 128 accounts on one handle doubles the
+ * bucket array and keeps serving identical cached snapshots. */
+static int case_rehash_growth(void) {
+    char path[512];
+    xa_db *a = NULL;
+    xa_db *b = NULL;
+    xa_error err;
+    xa_policy *p0 = NULL;
+    xa_policy *p65 = NULL;
+    xa_policy *again = NULL;
+    char local[32];
+    char jid[64];
+
+    T_ASSERT(setup_pair("cache_freshness_rehash", path, sizeof path, &a, &b) ==
+             0);
+    for (int i = 0; i < 130; i++) {
+        snprintf(local, sizeof local, "u%03d", i);
+        snprintf(jid, sizeof jid, "%s@d.example", local);
+        xa_error_clear(&err);
+        T_ASSERT(xa_account_create(a, "admin@d.example", jid, "guest", NULL,
+                                   1000 + i, &err) == XA_OK);
+    }
+    /* No mutations between these opens, so all 130 snapshots stay cached. */
+    for (int i = 0; i < 130; i++) {
+        snprintf(local, sizeof local, "u%03d", i);
+        snprintf(jid, sizeof jid, "%s@d.example", local);
+        xa_error_clear(&err);
+        T_ASSERT(xa_policy_open(a, jid, &again, &err) == XA_OK);
+        if (i == 0) {
+            p0 = again;
+            again = NULL;
+        } else if (i == 65) {
+            p65 = again;
+            again = NULL;
+        } else {
+            xa_policy_free(again);
+            again = NULL;
+        }
+    }
+    /* After rehashing, both earlier entries are still found as cache hits. */
+    T_ASSERT(xa_policy_open(a, "u000@d.example", &again, &err) == XA_OK);
+    T_ASSERT(again == p0);
+    xa_policy_free(again);
+    again = NULL;
+    T_ASSERT(xa_policy_open(a, "u065@d.example", &again, &err) == XA_OK);
+    T_ASSERT(again == p65);
+    T_ASSERT(xa_policy_can(again, "msg.send", NULL, 2000) == 1);
+    xa_policy_free(again);
+    xa_policy_free(p0);
+    xa_policy_free(p65);
+    xa_close(a);
+    xa_close(b);
+    return 0;
+}
+
+/* 10. Missing accounts after a version bump, and a snapshot surviving a
+ * version-change eviction. */
+static int case_missing_and_eviction(void) {
+    char path[512];
+    xa_db *a = NULL;
+    xa_db *b = NULL;
+    xa_error err;
+    xa_policy *p0 = NULL;
+    xa_policy *pg = NULL;
+
+    T_ASSERT(setup_pair("cache_freshness_missing", path, sizeof path, &a, &b) ==
+             0);
+    T_ASSERT(xa_policy_open(a, "dana@d.example", &p0, &err) == XA_OK);
+    T_ASSERT(xa_policy_can(p0, "msg.send", NULL, 200) == 1);
+
+    xa_error_clear(&err);
+    T_ASSERT(xa_policy_open(a, "ghost@d.example", &pg, &err) == XA_NOT_FOUND);
+    T_ASSERT(pg == NULL);
+
+    /* A version bump evicts the cached dana snapshot; the held p0 survives
+     * and a miss for a still-missing account stays NOT_FOUND. */
+    T_ASSERT(xa_role_set_grants(b, "admin@d.example", "guest", GUEST_NO_MSG,
+                                COUNT_OF(GUEST_NO_MSG), 250, &err) == XA_OK);
+    xa_error_clear(&err);
+    T_ASSERT(xa_policy_open(a, "ghost@d.example", &pg, &err) == XA_NOT_FOUND);
+    T_ASSERT(xa_policy_can(p0, "msg.send", NULL, 260) == 1);
+    T_ASSERT(xa_policy_limit(p0, "limit.msg_per_min", 260) == 10);
+
+    /* Once created, the next snapshot sees the account and the new role. */
+    T_ASSERT(xa_account_create(b, "admin@d.example", "ghost@d.example", "guest",
+                               NULL, 300, &err) == XA_OK);
+    xa_error_clear(&err);
+    T_ASSERT(xa_policy_open(a, "ghost@d.example", &pg, &err) == XA_OK);
+    T_ASSERT(xa_policy_active(pg) == 1);
+    T_ASSERT(xa_policy_can(pg, "msg.send", NULL, 310) == 0);
+    T_ASSERT(xa_policy_can(pg, "room.join", NULL, 310) == 1);
+    xa_policy_free(pg);
+    xa_policy_free(p0);
+    xa_close(a);
+    xa_close(b);
+    return 0;
+}
+
 int main(void) {
     T_ASSERT(case_cache_shares_snapshot() == 0);
     T_ASSERT(case_cross_handle_sanction() == 0);
@@ -430,5 +526,7 @@ int main(void) {
     T_ASSERT(case_held_snapshot_immunity() == 0);
     T_ASSERT(case_stale_actor_toctou() == 0);
     T_ASSERT(case_close_with_outstanding_snapshot() == 0);
+    T_ASSERT(case_rehash_growth() == 0);
+    T_ASSERT(case_missing_and_eviction() == 0);
     return 0;
 }

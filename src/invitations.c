@@ -24,42 +24,6 @@ void xa_invitation_list_free(xa_invitation *items, size_t count) {
     free(items);
 }
 
-static int parse_int64_strict(const char *text, int64_t *out) {
-    int negative = 0;
-    size_t i = 0;
-    unsigned long long magnitude = 0;
-
-    if (text == NULL || text[0] == '\0') return 0;
-    if (text[0] == '-') {
-        negative = 1;
-        i = 1;
-        if (text[i] == '\0') return 0;
-    } else if (text[0] == '+') {
-        i = 1;
-        if (text[i] == '\0') return 0;
-    }
-    for (; text[i] != '\0'; i++) {
-        unsigned char c = (unsigned char)text[i];
-        unsigned long long digit;
-
-        if (c < '0' || c > '9') return 0;
-        digit = (unsigned long long)(c - '0');
-        if (magnitude > (9223372036854775807ULL - digit) / 10ULL) return 0;
-        magnitude = magnitude * 10ULL + digit;
-    }
-    if (negative) {
-        if (magnitude > 9223372036854775808ULL) return 0;
-        if (magnitude == 9223372036854775808ULL) {
-            *out = INT64_MIN;
-            return 1;
-        }
-        *out = -(int64_t)magnitude;
-    } else {
-        *out = (int64_t)magnitude;
-    }
-    return 1;
-}
-
 static xa_status read_setting_int(xa_db *db, const char *key, int64_t *value_out,
                                   int *is_set, xa_error *err) {
     char *text = NULL;
@@ -74,7 +38,7 @@ static xa_status read_setting_int(xa_db *db, const char *key, int64_t *value_out
         free(text);
         return XA_OK;
     }
-    if (!parse_int64_strict(text, value_out)) {
+    if (!xa__parse_int64_digits(text, value_out)) {
         free(text);
         xa__seterr(err, XA_UNAVAILABLE, "invalid stored TTL setting");
         return XA_UNAVAILABLE;
@@ -126,19 +90,6 @@ static xa_status resolve_ttl(xa_db *db, int64_t ttl_seconds, int64_t now_ms,
     return XA_OK;
 }
 
-static int localpart_valid(const char *localpart) {
-    size_t len;
-
-    if (localpart == NULL) return 0;
-    len = strlen(localpart);
-    if (len < 1 || len > 1023) return 0;
-    for (size_t i = 0; i < len; i++) {
-        unsigned char c = (unsigned char)localpart[i];
-        if (c <= 0x20 || c == 0x7f || c == '@') return 0;
-    }
-    return 1;
-}
-
 static xa_status canonical_account_jid(const char *localpart,
                                        const char *domain,
                                        char canon[XA_JID_BUF],
@@ -148,7 +99,7 @@ static xa_status canonical_account_jid(const char *localpart,
     size_t local_len;
     size_t domain_len;
 
-    if (!localpart_valid(localpart) || domain == NULL || domain[0] == '\0') {
+    if (!xa__localpart_valid(localpart) || domain == NULL || domain[0] == '\0') {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid account localpart");
         return XA_INVALID_ARGUMENT;
     }
@@ -264,6 +215,7 @@ xa_status xa_invitation_revoke(xa_db *db, const char *actor,
     xa_status status;
     int found = 0;
     int allowed = 0;
+    int privileged = 0;
 
     if (err != NULL) xa_error_clear(err);
     memset(&row, 0, sizeof row);
@@ -278,28 +230,36 @@ xa_status xa_invitation_revoke(xa_db *db, const char *actor,
     if (status != XA_OK) goto rollback;
     (void)xa__jid_canonical(actor, actor_jid, sizeof actor_jid, NULL, 0, NULL, 0,
                             NULL);
+    privileged = xa__policy_is_admin(actor_pol) ||
+                 xa_policy_can(actor_pol, "invite.revoke", NULL, now_ms);
     status = xa__store_invitation_get_by_id(db, invitation_id, &row, &found,
                                             err);
     if (status != XA_OK) goto rollback;
     if (!found) {
-        xa__seterr(err, XA_NOT_FOUND, "unknown invitation");
-        status = XA_NOT_FOUND;
+        /* Ungranted actors get the same answer for missing and foreign ids. */
+        if (privileged) {
+            xa__seterr(err, XA_NOT_FOUND, "unknown invitation");
+            status = XA_NOT_FOUND;
+        } else {
+            xa__seterr(err, XA_PERMISSION, "permission denied");
+            status = XA_PERMISSION;
+        }
         goto rollback;
     }
-    allowed = xa__policy_is_admin(actor_pol) ||
-              xa_policy_can(actor_pol, "invite.revoke", NULL, now_ms) ||
+    allowed = privileged ||
               (row.issued_by != NULL && strcmp(row.issued_by, actor_jid) == 0);
     if (!allowed) {
         xa__seterr(err, XA_PERMISSION, "permission denied");
         status = XA_PERMISSION;
         goto rollback;
     }
-    if (row.redeemed_at != 0) {
+    if (row.has_redeemed) {
         xa__seterr(err, XA_ALREADY_USED, "invitation was already redeemed");
         status = XA_ALREADY_USED;
         goto rollback;
     }
-    if (row.revoked_at != 0) {
+    if (row.has_revoked || row.expires_at <= now_ms) {
+        /* Already terminal (revoked or expired); leave history untouched. */
         status = XA_OK;
         goto rollback;
     }
@@ -415,12 +375,12 @@ xa_status xa_invitation_redeem(xa_db *db, const char *token,
     xa__token_hash(token, hash);
     status = xa__store_invitation_get_by_token(db, 0, hash, &row, &found, err);
     if (status != XA_OK) goto rollback;
-    if (!found || row.revoked_at != 0) {
+    if (!found || row.has_revoked) {
         xa__seterr(err, XA_NOT_FOUND, "unknown invitation token");
         status = XA_NOT_FOUND;
         goto rollback;
     }
-    if (row.redeemed_at != 0) {
+    if (row.has_redeemed) {
         xa__seterr(err, XA_ALREADY_USED, "invitation token already used");
         status = XA_ALREADY_USED;
         goto rollback;
@@ -430,7 +390,7 @@ xa_status xa_invitation_redeem(xa_db *db, const char *token,
         status = XA_EXPIRED;
         goto rollback;
     }
-    if (!localpart_valid(prepared_localpart) ||
+    if (!xa__localpart_valid(prepared_localpart) ||
         !xa__password_valid(prepared_password)) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid localpart or password");
         status = XA_INVALID_ARGUMENT;
@@ -588,12 +548,12 @@ xa_status xa_activation_redeem(xa_db *db, const char *token,
     xa__token_hash(token, hash);
     status = xa__store_invitation_get_by_token(db, 1, hash, &row, &found, err);
     if (status != XA_OK) goto rollback;
-    if (!found || row.revoked_at != 0) {
+    if (!found || row.has_revoked) {
         xa__seterr(err, XA_NOT_FOUND, "unknown activation token");
         status = XA_NOT_FOUND;
         goto rollback;
     }
-    if (row.redeemed_at != 0) {
+    if (row.has_redeemed) {
         xa__seterr(err, XA_ALREADY_USED, "activation token already used");
         status = XA_ALREADY_USED;
         goto rollback;
@@ -732,7 +692,7 @@ xa_status xa_register(xa_db *db, const char *prepared_localpart,
         memcpy(domain, default_domain, len + 1);
     }
 
-    if (!localpart_valid(prepared_localpart) ||
+    if (!xa__localpart_valid(prepared_localpart) ||
         !xa__password_valid(prepared_password)) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid localpart or password");
         status = XA_INVALID_ARGUMENT;

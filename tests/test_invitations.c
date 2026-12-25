@@ -216,6 +216,17 @@ static int case_issue_and_list(void) {
     T_ASSERT(xa_fx_int(path, "SELECT version FROM policy_version") == version);
     T_ASSERT(xa_fx_int(path, "SELECT COUNT(*) FROM audit") == audit_count);
 
+    /* A corrupt stored TTL setting fails closed without writing. */
+    xa_fx_exec(path,
+        "UPDATE settings SET value='-5' WHERE key='invite.default_ttl_seconds';");
+    xa_error_clear(&err);
+    T_ASSERT(xa_invitation_issue(db, "admin@d.example", "guest", "b.example", 0,
+                                 1000, token3, &err) == XA_UNAVAILABLE);
+    xa_fx_exec(path,
+        "UPDATE settings SET value='604800' WHERE key='invite.default_ttl_seconds';");
+    T_ASSERT(xa_fx_int(path, "SELECT version FROM policy_version") == version);
+    T_ASSERT(xa_fx_int(path, "SELECT COUNT(*) FROM audit") == audit_count);
+
     /* Scoped invite.create: helper may issue guest only. */
     xa_error_clear(&err);
     T_ASSERT(xa_invitation_issue(db, "helper@d.example", "guest", "b.example", 0,
@@ -425,6 +436,7 @@ static int case_redeem(void) {
     char token3[XA_TOKEN_BUF] = { 0 };
     char token4[XA_TOKEN_BUF] = { 0 };
     char token5[XA_TOKEN_BUF] = { 0 };
+    char token6[XA_TOKEN_BUF] = { 0 };
     char long_local[1025];
     char long_password[1026];
     xa_invitation *items = NULL;
@@ -623,6 +635,17 @@ static int case_redeem(void) {
              XA_INVALID_ARGUMENT);
     T_ASSERT(expect_status(XA_INVALID_ARGUMENT, XA_INVALID_ARGUMENT, &err) ==
              0);
+
+    /* A localpart containing '/' is rejected and leaves the token pending. */
+    xa_error_clear(&err);
+    T_ASSERT(xa_invitation_issue(db, "admin@d.example", "guest", "b.example", 0,
+                                 7400, token6, &err) == XA_OK);
+    xa_error_clear(&err);
+    T_ASSERT(xa_invitation_redeem(db, token6, "bad/name", "pw", 7500, &err) ==
+             XA_INVALID_ARGUMENT);
+    xa_error_clear(&err);
+    T_ASSERT(xa_invitation_redeem(db, token6, "goodname", "pw", 7500, &err) ==
+             XA_OK);
 
     xa_close(db);
     return 0;
@@ -1076,11 +1099,15 @@ static int case_revoke(void) {
     T_ASSERT(xa_fx_int(path, "SELECT version FROM policy_version") == version);
     T_ASSERT(xa_fx_int(path, "SELECT COUNT(*) FROM audit") == audit_count);
 
-    /* Unknown id, expired-but-unrevoked, unknown actor. */
+    /* Unknown id (privileged actor), expired-but-unrevoked (terminal), unknown actor. */
     xa_error_clear(&err);
     T_ASSERT(xa_invitation_revoke(db, "admin@d.example", 999999, 5000, &err) ==
              XA_NOT_FOUND);
     T_ASSERT(expect_status(XA_NOT_FOUND, XA_NOT_FOUND, &err) == 0);
+    xa_error_clear(&err);
+    T_ASSERT(xa_invitation_revoke(db, "helper@d.example", 999999, 5000, &err) ==
+             XA_PERMISSION);
+    T_ASSERT(expect_status(XA_PERMISSION, XA_PERMISSION, &err) == 0);
 
     xa_error_clear(&err);
     T_ASSERT(xa_invitation_issue(db, "admin@d.example", "guest", "b.example", 1,
@@ -1092,19 +1119,24 @@ static int case_revoke(void) {
     id = items[0].id;
     xa_invitation_list_free(items, count);
     items = NULL;
+    version = xa_fx_int(path, "SELECT version FROM policy_version");
+    audit_count = xa_fx_int(path, "SELECT COUNT(*) FROM audit");
     xa_error_clear(&err);
     T_ASSERT(xa_invitation_revoke(db, "admin@d.example", id, 8000, &err) ==
              XA_OK);
+    /* Expired is terminal history: no write, no audit, state stays expired. */
+    T_ASSERT(xa_fx_int(path, "SELECT version FROM policy_version") == version);
+    T_ASSERT(xa_fx_int(path, "SELECT COUNT(*) FROM audit") == audit_count);
     xa_error_clear(&err);
     T_ASSERT(xa_invitation_list(db, "admin@d.example", "b.example", NULL, 0,
                                 8100, &items, &count, &err) == XA_OK);
     T_ASSERT(count > 0);
-    T_ASSERT(strcmp(items[count - 1].state, "revoked") == 0);
+    T_ASSERT(strcmp(items[count - 1].state, "expired") == 0);
     xa_invitation_list_free(items, count);
     items = NULL;
     xa_error_clear(&err);
     T_ASSERT(xa_invitation_redeem(db, token7, "x", "pw", 8200, &err) ==
-             XA_NOT_FOUND);
+             XA_EXPIRED);
 
     xa_error_clear(&err);
     T_ASSERT(xa_invitation_revoke(db, "nobody@d.example", id_admin, 8300,
@@ -1465,6 +1497,8 @@ static int case_register(void) {
     xa_error_clear(&err);
     T_ASSERT(xa_register(db, "bad@name", NULL, "pw", 3600, &err) ==
              XA_INVALID_ARGUMENT);
+    T_ASSERT(xa_register(db, "bad/name", NULL, "pw", 3600, &err) ==
+             XA_INVALID_ARGUMENT);
     xa_error_clear(&err);
     T_ASSERT(xa_register(db, "erin", NULL, "", 3600, &err) ==
              XA_INVALID_ARGUMENT);
@@ -1666,6 +1700,56 @@ static int case_role_deletion(void) {
     return 0;
 }
 
+/* Timestamps of 0 are real values: redeemed/revoked state comes from SQL NULL
+ * flags, not from comparing the stored millisecond value with 0. */
+static int case_zero_timestamp(void) {
+    static const xa_grant_row guest_grants[] = { { "msg.send", NULL, 0, 0 } };
+    char path[512];
+    xa_db *db = NULL;
+    xa_error err;
+    char token[XA_TOKEN_BUF] = { 0 };
+    char token2[XA_TOKEN_BUF] = { 0 };
+    xa_invitation *items = NULL;
+    size_t count = 0;
+    int64_t id = 0;
+
+    T_ASSERT(setup_base("invitations_zero", path, sizeof path, &db) == 0);
+    T_ASSERT(add_role(db, "guest", guest_grants, 1) == 0);
+    T_ASSERT(add_account_jid(db, "carol@d.example", NULL, "pw", 10) == 0);
+
+    xa_error_clear(&err);
+    T_ASSERT(xa_invitation_issue(db, "admin@d.example", "guest", "b.example", 60,
+                                 0, token, &err) == XA_OK);
+    xa_error_clear(&err);
+    T_ASSERT(xa_invitation_list(db, "admin@d.example", "b.example", NULL, 1, 0,
+                                &items, &count, &err) == XA_OK);
+    T_ASSERT(count == 1);
+    id = items[0].id;
+    xa_invitation_list_free(items, count);
+    items = NULL;
+    xa_error_clear(&err);
+    T_ASSERT(xa_invitation_redeem(db, token, "zero", "pw", 0, &err) == XA_OK);
+    /* redeemed_at == 0 is still a redemption. */
+    xa_error_clear(&err);
+    T_ASSERT(xa_invitation_redeem(db, token, "zero2", "pw", 1, &err) ==
+             XA_ALREADY_USED);
+    xa_error_clear(&err);
+    T_ASSERT(xa_invitation_revoke(db, "admin@d.example", id, 2, &err) ==
+             XA_ALREADY_USED);
+
+    xa_error_clear(&err);
+    T_ASSERT(xa_activation_issue(db, "admin@d.example", "carol@d.example", 60,
+                                 0, token2, &err) == XA_OK);
+    xa_error_clear(&err);
+    T_ASSERT(xa_activation_redeem(db, token2, "newpw", 0, &err) == XA_OK);
+    xa_error_clear(&err);
+    T_ASSERT(xa_activation_redeem(db, token2, "newpw2", 1, &err) ==
+             XA_ALREADY_USED);
+
+    xa_close(db);
+    return 0;
+}
+
 int main(void) {
     T_ASSERT(case_issue_and_list() == 0);
     T_ASSERT(case_redeem() == 0);
@@ -1676,5 +1760,6 @@ int main(void) {
     T_ASSERT(case_register() == 0);
     T_ASSERT(case_domain_removal() == 0);
     T_ASSERT(case_role_deletion() == 0);
+    T_ASSERT(case_zero_timestamp() == 0);
     return 0;
 }

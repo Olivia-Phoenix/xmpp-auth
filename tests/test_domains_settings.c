@@ -32,6 +32,9 @@ static int case_bootstrap(void) {
     xa_policy *policy = NULL;
 
     T_ASSERT(fresh_db("domains_bootstrap", path, sizeof path, &db) == XA_OK);
+    xa_error_clear(&err);
+    T_ASSERT(xa_domain_default(db, buf, sizeof buf, &err) == XA_NOT_FOUND);
+    T_ASSERT(err.code == XA_NOT_FOUND);
 
     /* Malformed JID or empty password is rejected before anything changes. */
     xa_error_clear(&err);
@@ -72,6 +75,10 @@ static int case_bootstrap(void) {
     T_ASSERT(info.role_count == 1);
     T_ASSERT(strcmp(info.roles[0], "admin") == 0);
     xa_account_info_free(&info);
+    T_ASSERT(xa_fx_int(path,
+        "SELECT COUNT(*) FROM account_roles ar JOIN accounts a ON a.id=ar.account_id "
+        "JOIN roles r ON r.id=ar.role_id WHERE a.jid='admin@d.example' "
+        "AND r.name='admin' AND ar.assigned_by='bootstrap'") == 1);
 
     T_ASSERT(xa_policy_open(db, "admin@d.example", &policy, &err) == XA_OK);
     T_ASSERT(xa_policy_active(policy) == 1);
@@ -306,6 +313,14 @@ static int case_settings(void) {
     T_ASSERT(strcmp(buf, "0") == 0);
     T_ASSERT(xa_setting_set(db, "admin@d.example", "ceiling.msg_per_min", "-1", 210,
                             &err) == XA_INVALID_ARGUMENT);
+    T_ASSERT(xa_setting_set(db, "admin@d.example", "ceiling.msg_per_min", "+5", 210,
+                            &err) == XA_INVALID_ARGUMENT);
+    T_ASSERT(xa_setting_set(db, "admin@d.example", "ceiling.msg_per_min", "-0", 210,
+                            &err) == XA_INVALID_ARGUMENT);
+    T_ASSERT(xa_setting_set(db, "admin@d.example", "ceiling.msg_per_min", " 5", 210,
+                            &err) == XA_INVALID_ARGUMENT);
+    T_ASSERT(xa_setting_set(db, "admin@d.example", "ceiling.msg_per_min", "5 ", 210,
+                            &err) == XA_INVALID_ARGUMENT);
     T_ASSERT(xa_setting_set(db, "admin@d.example", "ceiling.msg_per_min",
                             "9223372036854775807", 210, &err) == XA_INVALID_ARGUMENT);
     T_ASSERT(xa_setting_set(db, "admin@d.example", "ceiling.msg_per_min",
@@ -323,6 +338,10 @@ static int case_settings(void) {
                             &err) == XA_INVALID_ARGUMENT);
     T_ASSERT(xa_setting_set(db, "admin@d.example", "registration.default_role", "ghost",
                             220, &err) == XA_NOT_FOUND);
+    xa_error_clear(&err);
+    T_ASSERT(xa_setting_set(db, "admin@d.example", "registration.default_role", "admin",
+                            220, &err) == XA_INVALID_ARGUMENT);
+    T_ASSERT(err.code == XA_INVALID_ARGUMENT);
     T_ASSERT(xa_setting_set(db, "admin@d.example", "registration.default_role", "",
                             220, &err) == XA_INVALID_ARGUMENT);
     T_ASSERT(xa_setting_set(db, "admin@d.example", "registration.default_role", NULL,

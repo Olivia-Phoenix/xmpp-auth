@@ -19,6 +19,8 @@ xa_status xa__domain_canonical(const char *name, char *out, size_t cap,
                                xa_error *err);
 int xa__password_valid(const char *password);
 int xa__role_name_valid(const char *name);
+/* PRECIS-prepared localpart: 1..1023 bytes, no controls, spaces, '@' or '/'. */
+int xa__localpart_valid(const char *localpart);
 
 /* Authorization helpers. Actor and target policies are compiled inside the
  * caller's open transaction; these functions never lock or begin/commit. */

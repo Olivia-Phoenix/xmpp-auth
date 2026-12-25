@@ -8,7 +8,7 @@
 #include "sqlite/xa_sqlite.h"
 
 static int bad_jid_char(unsigned char c) {
-    return c <= 0x20 || c == 0x7f;
+    return c <= 0x20 || c == 0x7f || c == '@' || c == '/';
 }
 
 static int bad_domain_char(unsigned char c) {
@@ -115,6 +115,18 @@ xa_status xa__jid_canonical(const char *jid, char *jid_out, size_t jid_cap,
         jid_out[local_len + 1 + domain_len] = '\0';
     }
     return XA_OK;
+}
+
+int xa__localpart_valid(const char *localpart) {
+    size_t len;
+
+    if (localpart == NULL) return 0;
+    len = strlen(localpart);
+    if (len < 1 || len > 1023) return 0;
+    for (size_t i = 0; i < len; i++) {
+        if (bad_jid_char((unsigned char)localpart[i])) return 0;
+    }
+    return 1;
 }
 
 int xa__password_valid(const char *password) {

@@ -140,10 +140,10 @@ static int case_scram_lookup(void) {
                                   &err) == XA_OK);
     T_ASSERT(verifier_matches(&v2, "changedpw", XA_SCRAM_SHA_1) == 0);
 
-    /* Old password no longer derives the stored key. */
+    /* Old password no longer derives the stored key (same mechanism as v2). */
     xa_error_clear(&err);
-    T_ASSERT(xa__scram_derive("pencil", XA_SCRAM_SHA_256, v2.salt,
-                              v2.iterations, &expect, &err) == XA_OK);
+    T_ASSERT(xa__scram_derive("pencil", v2.mech, v2.salt, v2.iterations, &expect,
+                              &err) == XA_OK);
     T_ASSERT(memcmp(expect.stored_key, v2.stored_key, v2.stored_key_len) != 0);
 
     xa_close(db);
@@ -179,6 +179,10 @@ static int external_case(xa_db *db, const char *authzid,
     xa_error_clear(&err);
     if (xa_auth_external_check(db, authzid, identity, &allowed, &err) != XA_OK) {
         fprintf(stderr, "external case %s: not XA_OK\n", label);
+        return 1;
+    }
+    if (err.code != XA_OK) {
+        fprintf(stderr, "external case %s: error set on success\n", label);
         return 1;
     }
     if (allowed != want) {
@@ -224,6 +228,12 @@ static int case_external_check(void) {
     static const xa_cert_identity ghost_jid = {
         "ghost@d.example", "d.example", NULL
     };
+    static const xa_cert_identity by_jid_mixed = {
+        "alice@D.Example", "D.EXAMPLE", NULL
+    };
+    static const xa_cert_identity by_cn_mixed = {
+        NULL, "D.EXAMPLE", "alice-laptop"
+    };
 
     T_ASSERT(setup_store("auth_helpers_external", path, sizeof path, &db) == 0);
     xa_error_clear(&err);
@@ -236,6 +246,14 @@ static int case_external_check(void) {
     /* XmppAddr match and explicit CN binding match. */
     T_ASSERT(external_case(db, "alice@d.example", &by_jid, 1, "jid") == 0);
     T_ASSERT(external_case(db, "alice@d.example", &by_cn, 1, "cn") == 0);
+
+    /* Certificate identity strings are canonicalized before comparison. */
+    T_ASSERT(external_case(db, "alice@d.example", &by_jid_mixed, 1,
+                           "jid mixed case") == 0);
+    T_ASSERT(external_case(db, "alice@d.example", &by_cn_mixed, 1,
+                           "cn mixed-case domain") == 0);
+    T_ASSERT(external_case(db, "alice@D.Example", &by_jid, 1,
+                           "mixed-case authzid") == 0);
 
     /* XmppAddr takes strict precedence: a mismatched JID denies even when the
      * CN matches an explicit binding, and a matching JID does not help another

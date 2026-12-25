@@ -5,48 +5,7 @@
 #include "../internal.h"
 #include "sqlite3.h"
 #include "xa_sqlite.h"
-
-static char *dup_text(const unsigned char *text, size_t len) {
-    char *copy = (char *)malloc(len + 1);
-
-    if (copy == NULL) return NULL;
-    if (len > 0) memcpy(copy, text, len);
-    copy[len] = '\0';
-    return copy;
-}
-
-static char *dup_column(sqlite3_stmt *st, int col) {
-    const unsigned char *text = sqlite3_column_text(st, col);
-    int bytes = sqlite3_column_bytes(st, col);
-
-    if (text == NULL) {
-        text = (const unsigned char *)"";
-        bytes = 0;
-    }
-    return dup_text(text, bytes > 0 ? (size_t)bytes : 0);
-}
-
-static char *dup_str(const char *s) {
-    return dup_text((const unsigned char *)s, strlen(s));
-}
-
-static xa_status prepare_sql(xa_db *db, const char *sql, sqlite3_stmt **out,
-                             xa_error *err) {
-    if (sqlite3_prepare_v2(db->conn, sql, -1, out, NULL) != SQLITE_OK)
-        return xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
-    return XA_OK;
-}
-
-static xa_status step_done(xa_db *db, sqlite3_stmt *st, xa_error *err) {
-    int rc = sqlite3_step(st);
-
-    if (rc == SQLITE_DONE) return XA_OK;
-    if (rc == SQLITE_CONSTRAINT) {
-        xa__seterr(err, XA_CONFLICT, "constraint violation");
-        return XA_CONFLICT;
-    }
-    return xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
-}
+#include "xa_sqlite_util.h"
 
 static int bind_nullable_text(sqlite3_stmt *st, int index, const char *value) {
     if (value != NULL)
@@ -88,31 +47,35 @@ static xa_status read_invitation_row(xa_db *db, sqlite3_stmt *st,
     if (sqlite3_column_type(st, 2) != SQLITE_NULL)
         out->role_id = (int64_t)sqlite3_column_int64(st, 2);
     if (sqlite3_column_type(st, 3) != SQLITE_NULL) {
-        out->role_name = dup_column(st, 3);
+        out->role_name = xa__sqlite_dup_column(st, 3);
         if (out->role_name == NULL) goto nomem;
     }
-    out->domain = dup_column(st, 4);
+    out->domain = xa__sqlite_dup_column(st, 4);
     if (out->domain == NULL) goto nomem;
     if (sqlite3_column_type(st, 5) != SQLITE_NULL)
         out->account_id = (int64_t)sqlite3_column_int64(st, 5);
     if (sqlite3_column_type(st, 6) != SQLITE_NULL) {
-        out->account_jid = dup_column(st, 6);
+        out->account_jid = xa__sqlite_dup_column(st, 6);
         if (out->account_jid == NULL) goto nomem;
     }
     state = sqlite3_column_text(st, 7);
     out->account_active = state != NULL && strcmp((const char *)state, "active") == 0;
-    out->issued_by = dup_column(st, 8);
+    out->issued_by = xa__sqlite_dup_column(st, 8);
     if (out->issued_by == NULL) goto nomem;
     out->created_at = (int64_t)sqlite3_column_int64(st, 9);
     out->expires_at = (int64_t)sqlite3_column_int64(st, 10);
-    if (sqlite3_column_type(st, 11) != SQLITE_NULL)
+    if (sqlite3_column_type(st, 11) != SQLITE_NULL) {
         out->redeemed_at = (int64_t)sqlite3_column_int64(st, 11);
+        out->has_redeemed = 1;
+    }
     if (sqlite3_column_type(st, 12) != SQLITE_NULL)
         out->redeemed_account_id = (int64_t)sqlite3_column_int64(st, 12);
-    if (sqlite3_column_type(st, 13) != SQLITE_NULL)
+    if (sqlite3_column_type(st, 13) != SQLITE_NULL) {
         out->revoked_at = (int64_t)sqlite3_column_int64(st, 13);
+        out->has_revoked = 1;
+    }
     if (sqlite3_column_type(st, 14) != SQLITE_NULL) {
-        out->revoked_by = dup_column(st, 14);
+        out->revoked_by = xa__sqlite_dup_column(st, 14);
         if (out->revoked_by == NULL) goto nomem;
     }
     *found = 1;
@@ -140,7 +103,7 @@ xa_status xa__store_invitation_insert(xa_db *db, int activation,
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid invitation request");
         return XA_INVALID_ARGUMENT;
     }
-    status = prepare_sql(db,
+    status = xa__sqlite_prepare(db,
         "INSERT INTO invitations(purpose, token_hash, role_id, role_name, "
         "domain, account_id, issued_by, created_at, expires_at) "
         "VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)", &st, err);
@@ -165,7 +128,7 @@ xa_status xa__store_invitation_insert(xa_db *db, int activation,
         status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
         goto done;
     }
-    status = step_done(db, st, err);
+    status = xa__sqlite_step_done(db, st, err);
 
 done:
     sqlite3_finalize(st);
@@ -184,7 +147,7 @@ xa_status xa__store_invitation_get_by_id(xa_db *db, int64_t id,
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid invitation request");
         return XA_INVALID_ARGUMENT;
     }
-    status = prepare_sql(db,
+    status = xa__sqlite_prepare(db,
         "SELECT i.id, i.purpose, i.role_id, i.role_name, i.domain, i.account_id, "
         "a.jid, a.state, i.issued_by, i.created_at, i.expires_at, i.redeemed_at, "
         "i.redeemed_account_id, i.revoked_at, i.revoked_by "
@@ -217,7 +180,7 @@ xa_status xa__store_invitation_get_by_token(xa_db *db, int activation,
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid invitation request");
         return XA_INVALID_ARGUMENT;
     }
-    status = prepare_sql(db,
+    status = xa__sqlite_prepare(db,
         "SELECT i.id, i.purpose, i.role_id, i.role_name, i.domain, i.account_id, "
         "a.jid, a.state, i.issued_by, i.created_at, i.expires_at, i.redeemed_at, "
         "i.redeemed_account_id, i.revoked_at, i.revoked_by "
@@ -251,7 +214,7 @@ xa_status xa__store_invitation_mark_redeemed(xa_db *db, int64_t id,
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid invitation request");
         return XA_INVALID_ARGUMENT;
     }
-    status = prepare_sql(db,
+    status = xa__sqlite_prepare(db,
         "UPDATE invitations SET redeemed_at = ?1, redeemed_account_id = ?2 "
         "WHERE id = ?3 AND redeemed_at IS NULL AND revoked_at IS NULL",
         &st, err);
@@ -265,7 +228,7 @@ xa_status xa__store_invitation_mark_redeemed(xa_db *db, int64_t id,
         status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
         goto done;
     }
-    status = step_done(db, st, err);
+    status = xa__sqlite_step_done(db, st, err);
     if (status == XA_OK && sqlite3_changes(db->conn) != 1) {
         xa__seterr(err, XA_CONFLICT, "invitation is no longer pending");
         status = XA_CONFLICT;
@@ -288,7 +251,7 @@ xa_status xa__store_invitation_mark_revoked(xa_db *db, int64_t id,
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid invitation request");
         return XA_INVALID_ARGUMENT;
     }
-    status = prepare_sql(db,
+    status = xa__sqlite_prepare(db,
         "UPDATE invitations SET revoked_at = ?1, revoked_by = ?2 "
         "WHERE id = ?3 AND redeemed_at IS NULL AND revoked_at IS NULL",
         &st, err);
@@ -302,7 +265,7 @@ xa_status xa__store_invitation_mark_revoked(xa_db *db, int64_t id,
         status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
         goto done;
     }
-    status = step_done(db, st, err);
+    status = xa__sqlite_step_done(db, st, err);
     if (status == XA_OK && sqlite3_changes(db->conn) != 1) {
         xa__seterr(err, XA_CONFLICT, "invitation is no longer pending");
         status = XA_CONFLICT;
@@ -325,7 +288,7 @@ xa_status xa__store_activation_revoke_pending(xa_db *db, int64_t account_id,
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid activation request");
         return XA_INVALID_ARGUMENT;
     }
-    status = prepare_sql(db,
+    status = xa__sqlite_prepare(db,
         "UPDATE invitations SET revoked_at = ?1, revoked_by = ?2 "
         "WHERE purpose = 'activate' AND account_id = ?3 "
         "AND redeemed_at IS NULL AND revoked_at IS NULL AND expires_at > ?1",
@@ -340,7 +303,7 @@ xa_status xa__store_activation_revoke_pending(xa_db *db, int64_t account_id,
         status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
         goto done;
     }
-    status = step_done(db, st, err);
+    status = xa__sqlite_step_done(db, st, err);
 
 done:
     sqlite3_finalize(st);
@@ -364,7 +327,7 @@ xa_status xa__store_invitation_list(xa_db *db, const char *domain_or_null,
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid invitation request");
         return XA_INVALID_ARGUMENT;
     }
-    status = prepare_sql(db,
+    status = xa__sqlite_prepare(db,
         "SELECT i.id, i.purpose, i.role_name, i.domain, a.jid, i.issued_by, "
         "i.created_at, i.expires_at, i.revoked_at, i.redeemed_at, r.jid "
         "FROM invitations i "
@@ -420,16 +383,16 @@ xa_status xa__store_invitation_list(xa_db *db, const char *domain_or_null,
         item->activation = purpose != NULL &&
                            strcmp((const char *)purpose, "activate") == 0;
         if (sqlite3_column_type(st, 2) != SQLITE_NULL) {
-            item->role = dup_column(st, 2);
+            item->role = xa__sqlite_dup_column(st, 2);
             if (item->role == NULL) goto nomem_slot;
         }
-        item->domain = dup_column(st, 3);
+        item->domain = xa__sqlite_dup_column(st, 3);
         if (item->domain == NULL) goto nomem_slot;
         if (sqlite3_column_type(st, 4) != SQLITE_NULL) {
-            item->account_jid = dup_column(st, 4);
+            item->account_jid = xa__sqlite_dup_column(st, 4);
             if (item->account_jid == NULL) goto nomem_slot;
         }
-        item->issued_by = dup_column(st, 5);
+        item->issued_by = xa__sqlite_dup_column(st, 5);
         if (item->issued_by == NULL) goto nomem_slot;
         item->created_at = (int64_t)sqlite3_column_int64(st, 6);
         item->expires_at = (int64_t)sqlite3_column_int64(st, 7);
@@ -445,11 +408,11 @@ xa_status xa__store_invitation_list(xa_db *db, const char *domain_or_null,
             state = "pending";
         else
             state = "expired";
-        item->state = dup_str(state);
+        item->state = xa__sqlite_dup_str(state);
         if (item->state == NULL) goto nomem_slot;
         item->redeemed_at = has_redeemed ? redeemed_at : 0;
         if (sqlite3_column_type(st, 10) != SQLITE_NULL) {
-            item->redeemed_account = dup_column(st, 10);
+            item->redeemed_account = xa__sqlite_dup_column(st, 10);
             if (item->redeemed_account == NULL) goto nomem_slot;
         }
         continue;

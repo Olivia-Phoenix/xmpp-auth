@@ -1,3 +1,4 @@
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,8 +25,9 @@ int main(int argc, char **argv) {
         fprintf(stderr, "xa_process_helper: unsupported command '%s'\n", argv[2]);
         return 2;
     }
+    errno = 0;
     now_ms = strtoll(argv[5], &end, 10);
-    if (end == argv[5] || *end != '\0') {
+    if (errno != 0 || end == argv[5] || *end != '\0') {
         fprintf(stderr, "xa_process_helper: invalid now_ms '%s'\n", argv[5]);
         return 2;
     }

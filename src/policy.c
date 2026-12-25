@@ -229,7 +229,7 @@ int xa__policy_has_scoped(const xa_policy *policy, const char *grant,
 }
 
 static int overlay_active(const xa__store_overlay *overlay, int64_t now_ms) {
-    return overlay->expires_at == 0 || now_ms < overlay->expires_at;
+    return overlay->is_standing || now_ms < overlay->expires_at;
 }
 
 static int overlay_denies(const xa__store_overlay *overlay, const char *grant) {

@@ -140,6 +140,7 @@ xa_status xa__overlay_insert(xa_db *db, int64_t account_id,
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid overlay request");
         return XA_INVALID_ARGUMENT;
     }
+    /* Validated by callers first; repeated here as the store-port boundary. */
     status = validate_overlay_input(in, err);
     if (status != XA_OK) return status;
     return xa__store_overlay_insert(db, account_id, sanction_id_or_zero, in,
