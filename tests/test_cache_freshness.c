@@ -186,10 +186,18 @@ static int case_cross_process_disable(void) {
     written = snprintf(path_cmd, sizeof path_cmd, "%s", path);
     T_ASSERT(written > 0 && (size_t)written < sizeof path_cmd);
     normalize_slashes(path_cmd);
+#ifdef _WIN32
+    /* cmd.exe strips the outermost quote pair, so wrap the whole line. */
+    written = snprintf(cmd, sizeof cmd,
+                       "\"\"%s\" \"%s\" disable \"root@d.example\" "
+                       "\"dana@d.example\" 500\"",
+                       helper, path_cmd);
+#else
     written = snprintf(cmd, sizeof cmd,
                        "\"%s\" \"%s\" disable \"root@d.example\" "
                        "\"dana@d.example\" 500",
                        helper, path_cmd);
+#endif
     T_ASSERT(written > 0 && (size_t)written < sizeof cmd);
     rc = system(cmd);
     T_ASSERT(rc == 0);
