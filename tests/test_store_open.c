@@ -427,7 +427,11 @@ static int check_integrity_on_open(void) {
     snprintf(aux, sizeof aux, "%s-shm", path);
     remove(aux);
 
+#ifdef _MSC_VER
+    if (fopen_s(&f, path, "r+b") != 0) f = NULL;
+#else
     f = fopen(path, "r+b");
+#endif
     T_ASSERT(f != NULL);
     T_ASSERT(fseek(f, 0, SEEK_END) == 0);
     size = ftell(f);
