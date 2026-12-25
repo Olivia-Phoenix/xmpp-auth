@@ -1,4 +1,15 @@
+#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 #include <stdlib.h>
+#include <string.h>
+
+#ifndef _WIN32
+#include <errno.h>
+#include <stdint.h>
+#include <sys/stat.h>
+#endif
 
 #include "../db_internal.h"
 #include "../internal.h"
@@ -242,6 +253,48 @@ check_fail:
     return st;
 }
 
+#ifndef _WIN32
+static xa_status harden_db_files(const char *path, xa_error *err) {
+    static const char *const suffixes[] = {"-wal", "-shm"};
+    size_t len = strlen(path);
+    char *aux;
+    xa_status st = XA_OK;
+
+    if (chmod(path, S_IRUSR | S_IWUSR) != 0) {
+        xa__seterr(err, XA_UNAVAILABLE,
+                   "cannot restrict database file permissions");
+        return XA_UNAVAILABLE;
+    }
+    if (len > SIZE_MAX - 5) {
+        xa__seterr(err, XA_INVALID_ARGUMENT, "database path is too long");
+        return XA_INVALID_ARGUMENT;
+    }
+    aux = (char *)malloc(len + 5);
+    if (aux == NULL) {
+        xa__seterr(err, XA_NO_MEMORY, "out of memory");
+        return XA_NO_MEMORY;
+    }
+    memcpy(aux, path, len);
+    for (size_t i = 0; i < sizeof suffixes / sizeof suffixes[0]; i++) {
+        memcpy(aux + len, suffixes[i], 5);
+        if (chmod(aux, 0600) != 0 && errno != ENOENT) {
+            xa__seterr(err, XA_UNAVAILABLE,
+                       "cannot restrict database sidecar permissions");
+            st = XA_UNAVAILABLE;
+            break;
+        }
+    }
+    free(aux);
+    return st;
+}
+#else
+static xa_status harden_db_files(const char *path, xa_error *err) {
+    (void)path;
+    (void)err;
+    return XA_OK;
+}
+#endif
+
 xa_status xa_sqlite_open(const char *path, xa_db **out, xa_error *err) {
     xa_db *db;
     sqlite3 *conn = NULL;
@@ -263,7 +316,8 @@ xa_status xa_sqlite_open(const char *path, xa_db **out, xa_error *err) {
     xa_mutex_init(&db->mu);
 
     if (sqlite3_open_v2(path, &conn,
-            SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, NULL) != SQLITE_OK) {
+            SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE |
+                SQLITE_OPEN_NOFOLLOW, NULL) != SQLITE_OK) {
         if (conn != NULL) {
             xa__seterr(err, XA_UNAVAILABLE, sqlite3_errmsg(conn));
             sqlite3_close(conn);
@@ -275,6 +329,9 @@ xa_status xa_sqlite_open(const char *path, xa_db **out, xa_error *err) {
         return XA_UNAVAILABLE;
     }
     db->conn = conn;
+
+    st = harden_db_files(path, err);
+    if (st != XA_OK) goto fail;
 
     if (sqlite3_busy_timeout(conn, 5000) != SQLITE_OK) {
         st = xa__sqlite_err(conn, XA_UNAVAILABLE, err);

@@ -1,5 +1,15 @@
+#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+
+#ifndef _WIN32
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 #include "db_internal.h"
 #include "sqlite/xa_sqlite.h"
@@ -295,6 +305,100 @@ static void remove_db_files(const char *path) {
     remove(aux);
 }
 
+#ifndef _WIN32
+static int check_private_file(const char *path) {
+    struct stat st;
+
+    T_ASSERT(stat(path, &st) == 0);
+    T_ASSERT((st.st_mode & 077) == 0);
+    return 0;
+}
+
+/* Returns "" when the current directory tracks POSIX permission bits, or a
+ * temporary directory to use instead (for example WSL's /mnt/c drvfs, which
+ * reports 0777 for every file regardless of chmod). */
+static const char *perm_test_dir(void) {
+    static char dir[256];
+    const char *probe = "test_store_open_perm_probe";
+    const char *tmp;
+    struct stat st;
+    FILE *f;
+
+    remove(probe);
+    f = fopen(probe, "wb");
+    if (f != NULL) {
+        fclose(f);
+        if (chmod(probe, 0644) == 0 && stat(probe, &st) == 0 &&
+            (st.st_mode & 0777) == 0644) {
+            remove(probe);
+            return "";
+        }
+    }
+    remove(probe);
+    tmp = getenv("TMPDIR");
+    if (tmp == NULL || tmp[0] == '\0') tmp = "/tmp";
+    snprintf(dir, sizeof dir, "%s", tmp);
+    return dir;
+}
+
+static int check_store_permissions(void) {
+    char path[512];
+    char aux[700];
+    xa_db *db = NULL;
+    xa_error err;
+    const char *dir = perm_test_dir();
+
+    if (dir[0] == '\0') {
+        T_ASSERT(xa_test_open("store_open_perms", &db) == XA_OK);
+        xa_test_path("store_open_perms", path, sizeof path);
+    } else {
+        snprintf(path, sizeof path, "%s/test_store_open_perms.db", dir);
+        remove_db_files(path);
+        xa_error_clear(&err);
+        T_ASSERT(xa_sqlite_open(path, &db, &err) == XA_OK);
+    }
+    T_ASSERT(check_private_file(path) == 0);
+    snprintf(aux, sizeof aux, "%s-wal", path);
+    T_ASSERT(check_private_file(aux) == 0);
+    snprintf(aux, sizeof aux, "%s-shm", path);
+    T_ASSERT(check_private_file(aux) == 0);
+    xa_close(db);
+
+    /* Re-opening tightens an existing permissive file. */
+    T_ASSERT(chmod(path, 0644) == 0);
+    db = NULL;
+    xa_error_clear(&err);
+    T_ASSERT(xa_sqlite_open(path, &db, &err) == XA_OK);
+    T_ASSERT(check_private_file(path) == 0);
+    xa_close(db);
+    remove_db_files(path);
+    return 0;
+}
+
+static int check_symlink_refused(void) {
+    char target[512];
+    char link[512];
+    xa_db *db = NULL;
+    xa_error err;
+
+    T_ASSERT(xa_test_open("store_open_symlink_target", &db) == XA_OK);
+    xa_close(db);
+    xa_test_path("store_open_symlink_target", target, sizeof target);
+    xa_test_path("store_open_symlink_link", link, sizeof link);
+    remove(link);
+    T_ASSERT(symlink(target, link) == 0);
+
+    db = NULL;
+    xa_error_clear(&err);
+    T_ASSERT(xa_sqlite_open(link, &db, &err) == XA_UNAVAILABLE);
+    T_ASSERT(db == NULL);
+    T_ASSERT(err.code == XA_UNAVAILABLE);
+    remove(link);
+    remove_db_files(target);
+    return 0;
+}
+#endif
+
 static unsigned XA_THREAD_CALL thread_fn(void *arg) {
     int *value = (int *)arg;
     *value = 42;
@@ -330,6 +434,11 @@ int main(void) {
     xa_status st;
 
     T_ASSERT(check_sync() == 0);
+
+#ifndef _WIN32
+    T_ASSERT(check_store_permissions() == 0);
+    T_ASSERT(check_symlink_refused() == 0);
+#endif
 
     xa_error_clear(&err);
     xa_test_path("store_open", path, sizeof path);

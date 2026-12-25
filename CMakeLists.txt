@@ -38,6 +38,10 @@ target_compile_definitions(xa_sqlite3 PRIVATE
     SQLITE_OMIT_LOAD_EXTENSION
     SQLITE_DQS=0
     SQLITE_DEFAULT_FOREIGN_KEYS=1)
+if(NOT WIN32)
+    target_compile_definitions(xa_sqlite3 PRIVATE
+        SQLITE_DEFAULT_FILE_PERMISSIONS=0600)
+endif()
 if(MSVC)
     target_compile_options(xa_sqlite3 PRIVATE /W0)
 else()

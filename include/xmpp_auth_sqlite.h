@@ -9,6 +9,11 @@ extern "C" {
 
 typedef struct xa_db xa_db;
 
+/* Opens or creates the private store at path. On POSIX the database and its
+ * -wal/-shm companion files are restricted to owner read/write (0600) and a
+ * symlink at path is refused. On Windows the store inherits the directory
+ * ACL; keep it in a directory writable only by the service account and
+ * administrators. */
 xa_status xa_sqlite_open(const char *path, xa_db **out, xa_error *err);
 /* Terminal call: must not run concurrently with other calls on the same
  * handle. Caller-held xa_policy snapshots stay valid after close. */
