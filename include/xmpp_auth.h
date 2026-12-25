@@ -116,6 +116,30 @@ void xa_setting_list_free(xa_setting *items, size_t count);
 void xa_account_info_free(xa_account_info *info);
 void xa_account_info_list_free(xa_account_info *items, size_t count);
 
+typedef struct {
+    const char *grant;
+    const char *scope_role; /* NULL = any role */
+    int has_value;
+    int64_t value;
+} xa_grant_row;
+
+typedef struct {
+    char *grant;
+    char *scope_role; /* NULL = any role */
+    int has_value;
+    int64_t value;
+} xa_grant_row_owned;
+
+typedef struct {
+    char *name;
+    int builtin;
+    xa_grant_row_owned *grants;
+    size_t grant_count;
+} xa_role;
+
+void xa_role_free(xa_role *role);
+void xa_role_list_free(xa_role *items, size_t count);
+
 xa_status xa_bootstrap(xa_db *db, const char *jid, const char *prepared_password,
                        int64_t now_ms, xa_error *err);
 
@@ -165,6 +189,22 @@ xa_status xa_admin_grant(xa_db *db, const char *actor, const char *jid,
                          int64_t now_ms, xa_error *err);
 xa_status xa_admin_revoke(xa_db *db, const char *actor, const char *jid,
                           int64_t now_ms, xa_error *err);
+
+xa_status xa_role_create(xa_db *db, const char *actor, const char *name,
+                         int64_t now_ms, xa_error *err);
+xa_status xa_role_set_grants(xa_db *db, const char *actor, const char *name,
+                             const xa_grant_row *grants, size_t count,
+                             int64_t now_ms, xa_error *err);
+xa_status xa_role_delete(xa_db *db, const char *actor, const char *name,
+                         int64_t now_ms, xa_error *err);
+xa_status xa_role_get(xa_db *db, const char *actor, const char *name,
+                      xa_role *out, xa_error *err);
+xa_status xa_role_list(xa_db *db, const char *actor, xa_role **out,
+                       size_t *count, xa_error *err);
+xa_status xa_role_assign(xa_db *db, const char *actor, const char *account_jid,
+                         const char *role, int64_t now_ms, xa_error *err);
+xa_status xa_role_unassign(xa_db *db, const char *actor, const char *account_jid,
+                           const char *role, int64_t now_ms, xa_error *err);
 
 #ifdef __cplusplus
 }

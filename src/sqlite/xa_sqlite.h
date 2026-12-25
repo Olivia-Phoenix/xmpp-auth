@@ -110,6 +110,42 @@ xa_status xa__store_role_assign_row(xa_db *db, int64_t account_id, int64_t role_
                                     int64_t assigned_at, const char *assigned_by,
                                     xa_error *err);
 
+/* Role store port (xa_sqlite_roles.c): roles, grant rows, assignment
+ * removal and deletion guards. Callers hold the enclosing transaction; these
+ * functions never lock and never begin, commit or roll back. */
+typedef struct {
+    const char *grant;       /* borrowed from the caller for the call */
+    int64_t scope_role_id;   /* 0 = any role */
+    int has_value;
+    int64_t value;
+} xa__store_role_grant;
+
+xa_status xa__store_role_insert(xa_db *db, const char *name, int64_t *id_out,
+                                xa_error *err);
+xa_status xa__store_role_info(xa_db *db, const char *name, int *found,
+                              int64_t *id_out, int *builtin_out, xa_error *err);
+xa_status xa__store_role_get(xa_db *db, const char *name, xa_role *out,
+                             int *found, xa_error *err);
+xa_status xa__store_role_list(xa_db *db, xa_role **out, size_t *count,
+                              xa_error *err);
+xa_status xa__store_role_grants_replace(xa_db *db, int64_t role_id,
+                                        const xa__store_role_grant *rows,
+                                        size_t count, xa_error *err);
+xa_status xa__store_role_has_assignments(xa_db *db, int64_t role_id,
+                                         int *exists, xa_error *err);
+xa_status xa__store_role_has_scope_refs(xa_db *db, int64_t role_id,
+                                        int *exists, xa_error *err);
+xa_status xa__store_role_is_default(xa_db *db, const char *name,
+                                    int *is_default, xa_error *err);
+xa_status xa__store_role_has_pending_invites(xa_db *db, int64_t role_id,
+                                             int64_t now_ms, int *exists,
+                                             xa_error *err);
+xa_status xa__store_role_clear_invite_refs(xa_db *db, int64_t role_id,
+                                           xa_error *err);
+xa_status xa__store_role_delete_row(xa_db *db, int64_t role_id, xa_error *err);
+xa_status xa__store_role_unassign_row(xa_db *db, int64_t account_id,
+                                      int64_t role_id, xa_error *err);
+
 xa_status xa__store_other_active_admin_exists(xa_db *db, int64_t account_id,
                                               int *exists, xa_error *err);
 
