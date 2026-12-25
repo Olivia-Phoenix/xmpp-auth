@@ -188,6 +188,11 @@ static int case_restrictions(void) {
         "SELECT COUNT(*) FROM audit WHERE action='restriction.set' "
         "AND actor='admin@d.example' AND target='dana@d.example' AND ts=200") ==
         1);
+    T_ASSERT(xa_fx_int(path,
+        "SELECT COUNT(*) FROM audit WHERE action='restriction.set' "
+        "AND ts=200 AND detail="
+        "'deny=msg.send;limits=limit.msg_per_min=2;rooms=lobby@chat.example'") ==
+        1);
     T_ASSERT(xa_fx_int(path, "SELECT COUNT(*) FROM overlays") == 1);
     T_ASSERT(xa_fx_int(path,
         "SELECT COUNT(*) FROM overlays WHERE sanction_id IS NULL "
@@ -245,6 +250,9 @@ static int case_restrictions(void) {
     T_ASSERT(err.code == XA_OK);
     T_ASSERT(version_of(path) == version + 1);
     T_ASSERT(audit_count(path) == audits + 1);
+    T_ASSERT(xa_fx_int(path,
+        "SELECT COUNT(*) FROM audit WHERE action='restriction.set' "
+        "AND ts=210 AND detail='deny=room.create;limits=;rooms='") == 1);
     T_ASSERT(xa_fx_int(path, "SELECT COUNT(*) FROM overlays") == 1);
     T_ASSERT(xa_fx_int(path, "SELECT COUNT(*) FROM overlay_entries") == 1);
     T_ASSERT(xa_fx_int(path,
@@ -286,6 +294,9 @@ static int case_restrictions(void) {
         "SELECT COUNT(*) FROM audit WHERE action='restriction.clear' "
         "AND actor='admin@d.example' AND target='dana@d.example' AND ts=230") ==
         1);
+    T_ASSERT(xa_fx_int(path,
+        "SELECT COUNT(*) FROM audit WHERE action='restriction.clear' "
+        "AND ts=230 AND detail='cleared'") == 1);
     T_ASSERT(xa_fx_int(path, "SELECT COUNT(*) FROM overlays") == 0);
     T_ASSERT(xa_fx_int(path, "SELECT COUNT(*) FROM overlay_entries") == 0);
 
@@ -567,6 +578,11 @@ static int case_sanctions(void) {
         "SELECT COUNT(*) FROM audit WHERE action='sanction.issue' "
         "AND actor='admin@d.example' AND target='dana@d.example' "
         "AND reason='spam' AND ts=100") == 1);
+    T_ASSERT(xa_fx_int(path,
+        "SELECT COUNT(*) FROM audit WHERE action='sanction.issue' "
+        "AND ts=100 AND detail="
+        "'deny=msg.send;limits=limit.msg_per_min=2;rooms=lobby@chat.example'") ==
+        1);
 
     /* Expiry is evaluated per decision on the same snapshot. */
     T_ASSERT(xa_policy_open(db, "dana@d.example", &p, &err) == XA_OK);
@@ -645,6 +661,11 @@ static int case_sanctions(void) {
         "ON o.id=e.overlay_id JOIN sanctions s ON s.id=o.sanction_id "
         "WHERE s.id=%lld", (long long)id2);
     T_ASSERT(xa_fx_int(path, sql) == 4);
+    T_ASSERT(xa_fx_int(path,
+        "SELECT COUNT(*) FROM audit WHERE action='sanction.issue' "
+        "AND ts=200 AND detail="
+        "'deny=room.send;limits=limit.msg_per_min=1;"
+        "rooms=lobby@chat.example,hall@chat.example'") == 1);
 
     /* Both active: deny union, cap minimum, room allowlists intersect. */
     T_ASSERT(xa_policy_open(db, "dana@d.example", &p, &err) == XA_OK);
@@ -1157,11 +1178,41 @@ static int case_overlay_interactions(void) {
     return 0;
 }
 
+static int case_audit_detail_truncation(void) {
+    char rooms[8][1024];
+    const char *room_ptrs[8];
+    char path[512];
+    xa_db *db = NULL;
+    xa_error err;
+    xa_overlay_input ov;
+
+    T_ASSERT(setup_fixture("sanctions_detail_trunc", path, sizeof path, &db) ==
+             0);
+    for (size_t i = 0; i < 8; i++) {
+        memset(rooms[i], (int)('a' + i), 600);
+        rooms[i][600] = '\0';
+        room_ptrs[i] = rooms[i];
+    }
+    memset(&ov, 0, sizeof ov);
+    ov.has_room_allowlist = 1;
+    ov.rooms = room_ptrs;
+    ov.room_count = 8;
+    xa_error_clear(&err);
+    T_ASSERT(xa_restriction_set(db, "admin@d.example", "dana@d.example", &ov,
+                                260, &err) == XA_OK);
+    T_ASSERT(xa_fx_int(path,
+        "SELECT COUNT(*) FROM audit WHERE action='restriction.set' "
+        "AND ts=260 AND length(detail)=4095 AND substr(detail,-3)='...'") == 1);
+    xa_close(db);
+    return 0;
+}
+
 int main(void) {
     T_ASSERT(case_restrictions() == 0);
     T_ASSERT(case_sanctions() == 0);
     T_ASSERT(case_args_and_free() == 0);
     T_ASSERT(case_read_paths_respect_sanction_expiry() == 0);
     T_ASSERT(case_overlay_interactions() == 0);
+    T_ASSERT(case_audit_detail_truncation() == 0);
     return 0;
 }

@@ -173,6 +173,9 @@ static int case_set_grants_and_get(void) {
                                 &err) == XA_INVALID_ARGUMENT);
     T_ASSERT(xa_role_set_grants(db, "admin@d.example", "guest", NULL, 0, 110,
                                 &err) == XA_OK);
+    T_ASSERT(xa_fx_int(path,
+        "SELECT COUNT(*) FROM audit WHERE action='role.grants.set' "
+        "AND target='guest' AND ts=110 AND detail='grants='") == 1);
     version = xa_fx_int(path, "SELECT version FROM policy_version");
     audit_count = xa_fx_int(path, "SELECT COUNT(*) FROM audit");
 
@@ -185,6 +188,10 @@ static int case_set_grants_and_get(void) {
     T_ASSERT(xa_fx_int(path,
         "SELECT COUNT(*) FROM audit WHERE action='role.grants.set' "
         "AND actor='admin@d.example' AND target='guest' AND ts=120") == 1);
+    T_ASSERT(xa_fx_int(path,
+        "SELECT COUNT(*) FROM audit WHERE action='role.grants.set' "
+        "AND target='guest' AND ts=120 AND detail="
+        "'grants=msg.send,limit.msg_per_min=10,invite.create@guest,role.assign'") == 1);
     T_ASSERT(xa_fx_int(path,
         "SELECT COUNT(*) FROM role_grants rg JOIN roles r ON r.id=rg.role_id "
         "WHERE r.name='guest'") == 4);

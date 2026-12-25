@@ -1,6 +1,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "audit_detail.h"
 #include "authz.h"
 #include "internal.h"
 #include "overlays.h"
@@ -176,6 +177,8 @@ xa_status xa_restriction_set(xa_db *db, const char *actor,
                              int64_t now_ms, xa_error *err) {
     char actor_jid[XA_JID_BUF];
     char canon[XA_JID_BUF];
+    char overlay_detail[XA_AUDIT_DETAIL_MAX];
+    const char *audit_detail;
     xa_policy *actor_pol = NULL;
     xa_policy *target_pol = NULL;
     xa_status status;
@@ -205,6 +208,11 @@ xa_status xa_restriction_set(xa_db *db, const char *actor,
     if (overlay_or_null != NULL) {
         status = validate_overlay_input(overlay_or_null, err);
         if (status != XA_OK) goto rollback;
+        xa__audit_detail_overlay(overlay_or_null, overlay_detail,
+                                 sizeof overlay_detail);
+        audit_detail = overlay_detail;
+    } else {
+        audit_detail = "cleared";
     }
     status = xa__store_overlay_delete_standing(db, account_id, err);
     if (status != XA_OK) goto rollback;
@@ -217,7 +225,7 @@ xa_status xa_restriction_set(xa_db *db, const char *actor,
     status = xa__audit(db, now_ms, actor_jid,
                        overlay_or_null != NULL ? "restriction.set"
                                                : "restriction.clear",
-                       canon, NULL, NULL, err);
+                       canon, NULL, audit_detail, err);
     if (status != XA_OK) goto rollback;
     status = xa__tx_commit(db, err);
     if (status == XA_OK) goto done;
@@ -300,6 +308,7 @@ xa_status xa_sanction_issue(xa_db *db, const char *actor,
                             int64_t *id_out, xa_error *err) {
     char actor_jid[XA_JID_BUF];
     char canon[XA_JID_BUF];
+    char detail[XA_AUDIT_DETAIL_MAX];
     xa_policy *actor_pol = NULL;
     xa_policy *target_pol = NULL;
     xa_status status;
@@ -347,6 +356,7 @@ xa_status xa_sanction_issue(xa_db *db, const char *actor,
     }
     status = validate_overlay_input(overlay, err);
     if (status != XA_OK) goto rollback;
+    xa__audit_detail_overlay(overlay, detail, sizeof detail);
     status = xa__store_sanction_insert(db, account_id, actor_jid, reason,
                                        now_ms, expires_at, &sanction_id, err);
     if (status != XA_OK) goto rollback;
@@ -355,7 +365,7 @@ xa_status xa_sanction_issue(xa_db *db, const char *actor,
     status = xa__bump_version(db, err);
     if (status != XA_OK) goto rollback;
     status = xa__audit(db, now_ms, actor_jid, "sanction.issue", canon, reason,
-                       NULL, err);
+                       detail, err);
     if (status != XA_OK) goto rollback;
     status = xa__tx_commit(db, err);
     if (status == XA_OK) {

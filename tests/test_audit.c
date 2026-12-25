@@ -221,7 +221,8 @@ static int case_sanction_row(void) {
             T_ASSERT(strcmp(items[i].actor, "admin@d.example") == 0);
             T_ASSERT(items[i].reason != NULL &&
                      strcmp(items[i].reason, "spam reason") == 0);
-            T_ASSERT(items[i].detail == NULL);
+            T_ASSERT(items[i].detail != NULL &&
+                     strcmp(items[i].detail, "deny=msg.send;limits=") == 0);
         }
     }
     T_ASSERT(found == 1);

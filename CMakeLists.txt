@@ -73,6 +73,7 @@ add_library(xmpp_auth STATIC
     src/invitations.c
     src/auth_helpers.c
     src/audit.c
+    src/audit_detail.c
     src/sqlite/xa_sqlite_auth.c
     src/sqlite/xa_sqlite_audit.c)
 target_include_directories(xmpp_auth PUBLIC

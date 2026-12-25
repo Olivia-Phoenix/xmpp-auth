@@ -1,6 +1,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "audit_detail.h"
 #include "authz.h"
 #include "internal.h"
 #include "policy.h"
@@ -177,6 +178,7 @@ xa_status xa_role_set_grants(xa_db *db, const char *actor, const char *name,
                              const xa_grant_row *grants, size_t count,
                              int64_t now_ms, xa_error *err) {
     char actor_jid[XA_JID_BUF];
+    char detail[XA_AUDIT_DETAIL_MAX];
     xa_policy *actor_pol = NULL;
     xa__store_role_grant *rows = NULL;
     xa_status status;
@@ -218,12 +220,13 @@ xa_status xa_role_set_grants(xa_db *db, const char *actor, const char *name,
     }
     status = resolve_grants(db, grants, count, &rows, err);
     if (status != XA_OK) goto rollback;
+    xa__audit_detail_grants(grants, count, detail, sizeof detail);
     status = xa__store_role_grants_replace(db, role_id, rows, count, err);
     if (status != XA_OK) goto rollback;
     status = xa__bump_version(db, err);
     if (status != XA_OK) goto rollback;
     status = xa__audit(db, now_ms, actor_jid, "role.grants.set", name, NULL,
-                       NULL, err);
+                       detail, err);
     if (status != XA_OK) goto rollback;
     status = xa__tx_commit(db, err);
     if (status == XA_OK) goto done;
