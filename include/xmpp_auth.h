@@ -91,6 +91,81 @@ int xa_policy_active(const xa_policy *policy);
 int xa_policy_can(const xa_policy *policy, const char *grant, const char *room_jid_or_null, int64_t now_ms);
 int64_t xa_policy_limit(const xa_policy *policy, const char *limit_grant, int64_t now_ms);
 
+typedef struct {
+    char *name;
+    int is_default;
+} xa_domain;
+
+typedef struct {
+    char *key;
+    char *value; /* NULL when unset */
+} xa_setting;
+
+typedef struct {
+    char *jid;
+    int active;
+    int admin;
+    int64_t created_at;
+    int64_t disabled_at;
+    char **roles;
+    size_t role_count;
+} xa_account_info;
+
+void xa_domain_list_free(xa_domain *items, size_t count);
+void xa_setting_list_free(xa_setting *items, size_t count);
+void xa_account_info_free(xa_account_info *info);
+void xa_account_info_list_free(xa_account_info *items, size_t count);
+
+xa_status xa_bootstrap(xa_db *db, const char *jid, const char *prepared_password,
+                       int64_t now_ms, xa_error *err);
+
+xa_status xa_domains_list(xa_db *db, xa_domain **out, size_t *count, xa_error *err);
+xa_status xa_domain_default(xa_db *db, char *out, size_t cap, xa_error *err);
+xa_status xa_domain_add(xa_db *db, const char *actor, const char *name,
+                        int64_t now_ms, xa_error *err);
+xa_status xa_domain_remove(xa_db *db, const char *actor, const char *name,
+                           int64_t now_ms, xa_error *err);
+xa_status xa_domain_set_default(xa_db *db, const char *actor, const char *name,
+                                int64_t now_ms, xa_error *err);
+
+xa_status xa_setting_get(xa_db *db, const char *key, char *out, size_t cap,
+                         int *is_set, xa_error *err);
+xa_status xa_setting_set(xa_db *db, const char *actor, const char *key,
+                         const char *value_or_null, int64_t now_ms, xa_error *err);
+xa_status xa_settings_list(xa_db *db, xa_setting **out, size_t *count, xa_error *err);
+
+xa_status xa_account_create(xa_db *db, const char *actor, const char *jid,
+                            const char *role_or_null,
+                            const char *prepared_password_or_null,
+                            int64_t now_ms, xa_error *err);
+xa_status xa_account_get(xa_db *db, const char *actor, const char *jid,
+                         xa_account_info *out, xa_error *err);
+xa_status xa_account_list(xa_db *db, const char *actor,
+                          const char *domain_or_null, xa_account_info **out,
+                          size_t *count, xa_error *err);
+xa_status xa_account_disable(xa_db *db, const char *actor, const char *jid,
+                             int64_t now_ms, xa_error *err);
+xa_status xa_account_enable(xa_db *db, const char *actor, const char *jid,
+                            int64_t now_ms, xa_error *err);
+xa_status xa_account_delete(xa_db *db, const char *actor, const char *jid,
+                            int64_t now_ms, xa_error *err);
+xa_status xa_account_set_password(xa_db *db, const char *actor, const char *jid,
+                                  const char *prepared_password, int64_t now_ms,
+                                  xa_error *err);
+xa_status xa_account_change_password(xa_db *db, const char *actor,
+                                     const char *prepared_new_password,
+                                     int64_t now_ms, xa_error *err);
+xa_status xa_account_bind_cert(xa_db *db, const char *actor, const char *jid,
+                               const char *cn, const char *domain,
+                               int64_t now_ms, xa_error *err);
+xa_status xa_account_unbind_cert(xa_db *db, const char *actor, const char *jid,
+                                 const char *cn, const char *domain,
+                                 int64_t now_ms, xa_error *err);
+xa_status xa_admin_grant(xa_db *db, const char *actor, const char *jid,
+                         int64_t now_ms, xa_error *err);
+xa_status xa_admin_revoke(xa_db *db, const char *actor, const char *jid,
+                          int64_t now_ms, xa_error *err);
+
 #ifdef __cplusplus
 }
 #endif

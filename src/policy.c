@@ -174,6 +174,60 @@ int xa_policy_active(const xa_policy *policy) {
     return policy != NULL && policy->active ? 1 : 0;
 }
 
+int xa__policy_is_admin(const xa_policy *policy) {
+    return policy != NULL && policy->admin ? 1 : 0;
+}
+
+static int overlay_active(const xa__store_overlay *overlay, int64_t now_ms);
+static int overlay_denies(const xa__store_overlay *overlay, const char *grant);
+
+int xa__policy_grants_subset(const xa_policy *target, const xa_policy *actor) {
+    if (target == NULL || actor == NULL) return 0;
+    for (size_t i = 0; i < target->grant_count; i++) {
+        const xa__store_grant_row *t = &target->grants[i];
+        int covered = 0;
+        for (size_t j = 0; j < actor->grant_count; j++) {
+            const xa__store_grant_row *a = &actor->grants[j];
+            if (strcmp(a->grant, t->grant) != 0) continue;
+            if (a->scope_role == NULL) {
+                covered = 1;
+                break;
+            }
+            if (t->scope_role != NULL &&
+                strcmp(a->scope_role, t->scope_role) == 0) {
+                covered = 1;
+                break;
+            }
+        }
+        if (!covered) return 0;
+    }
+    return 1;
+}
+
+int xa__policy_has_scoped(const xa_policy *policy, const char *grant,
+                          const char *role_name, int64_t now_ms) {
+    int denied = 0;
+
+    if (policy == NULL || !policy->active || grant == NULL) return 0;
+    if (policy->admin) return 1;
+    for (size_t i = 0; i < policy->overlay_count; i++) {
+        const xa__store_overlay *overlay = &policy->overlays[i];
+        if (overlay_active(overlay, now_ms) && overlay_denies(overlay, grant)) {
+            denied = 1;
+            break;
+        }
+    }
+    if (denied) return 0;
+    for (size_t i = 0; i < policy->grant_count; i++) {
+        const xa__store_grant_row *row = &policy->grants[i];
+        if (strcmp(row->grant, grant) != 0) continue;
+        if (row->scope_role == NULL ||
+            (role_name != NULL && strcmp(row->scope_role, role_name) == 0))
+            return 1;
+    }
+    return 0;
+}
+
 static int overlay_active(const xa__store_overlay *overlay, int64_t now_ms) {
     return overlay->expires_at == 0 || now_ms < overlay->expires_at;
 }

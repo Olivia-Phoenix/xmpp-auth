@@ -63,4 +63,68 @@ xa_status xa__store_policy_overlays(xa_db *db, int64_t account_id,
     xa__store_overlay **out, size_t *count, xa_error *err);
 void xa__store_policy_overlays_free(xa__store_overlay *overlays, size_t count);
 
+/* Admin store port (xa_sqlite_admin.c): domains, settings, accounts, SCRAM
+ * verifier rows, certificate bindings and admin-bit guards. Callers hold the
+ * enclosing transaction; these functions never lock and never begin, commit
+ * or roll back. */
+xa_status xa__store_domain_exists(xa_db *db, const char *name, int *exists, xa_error *err);
+xa_status xa__store_domain_info(xa_db *db, const char *name, int *found,
+                                int *is_default, xa_error *err);
+xa_status xa__store_domain_has_default(xa_db *db, int *has_default, xa_error *err);
+xa_status xa__store_domain_get_default(xa_db *db, char **out, int *found, xa_error *err);
+xa_status xa__store_domain_insert(xa_db *db, const char *name, int is_default,
+                                  int64_t created_at, xa_error *err);
+xa_status xa__store_domain_delete(xa_db *db, const char *name, xa_error *err);
+xa_status xa__store_domain_set_default(xa_db *db, const char *name, xa_error *err);
+xa_status xa__store_domain_account_count(xa_db *db, const char *name,
+                                         int64_t *count, xa_error *err);
+xa_status xa__store_domain_delete_pending_invitations(xa_db *db, const char *name,
+                                                      int64_t now_ms, xa_error *err);
+xa_status xa__store_domains_list(xa_db *db, xa_domain **out, size_t *count, xa_error *err);
+
+xa_status xa__store_setting_get(xa_db *db, const char *key, char **out,
+                                int *is_set, xa_error *err);
+xa_status xa__store_setting_set(xa_db *db, const char *key,
+                                const char *value_or_null, xa_error *err);
+
+xa_status xa__store_accounts_empty(xa_db *db, int *empty, xa_error *err);
+xa_status xa__store_account_id_by_jid(xa_db *db, const char *jid, int *found,
+                                      int64_t *id, xa_error *err);
+xa_status xa__store_account_create_row(xa_db *db, const char *domain,
+                                       const char *localpart, const char *jid,
+                                       int admin, int64_t created_at,
+                                       int64_t *id_out, xa_error *err);
+xa_status xa__store_account_get_info(xa_db *db, const char *jid,
+                                     xa_account_info *out, int *found, xa_error *err);
+xa_status xa__store_account_list(xa_db *db, const char *domain_or_null,
+                                 xa_account_info **out, size_t *count, xa_error *err);
+xa_status xa__store_account_set_state(xa_db *db, int64_t account_id, int active,
+                                      int64_t disabled_at, xa_error *err);
+xa_status xa__store_account_delete_row(xa_db *db, int64_t account_id, xa_error *err);
+xa_status xa__store_account_set_admin(xa_db *db, int64_t account_id, int admin,
+                                      xa_error *err);
+
+xa_status xa__store_role_lookup(xa_db *db, const char *name, int *found,
+                                int64_t *id_out, xa_error *err);
+xa_status xa__store_role_assign_row(xa_db *db, int64_t account_id, int64_t role_id,
+                                    int64_t assigned_at, const char *assigned_by,
+                                    xa_error *err);
+
+xa_status xa__store_other_active_admin_exists(xa_db *db, int64_t account_id,
+                                              int *exists, xa_error *err);
+
+xa_status xa__store_scram_replace(xa_db *db, int64_t account_id,
+                                  const xa_scram_verifier *rows, size_t count,
+                                  xa_error *err);
+
+xa_status xa__store_cert_binding_exists(xa_db *db, const char *cn,
+                                        const char *domain, int *exists, xa_error *err);
+xa_status xa__store_cert_binding_insert(xa_db *db, int64_t account_id,
+                                        const char *cn, const char *domain,
+                                        const char *created_by, int64_t created_at,
+                                        xa_error *err);
+xa_status xa__store_cert_binding_delete(xa_db *db, int64_t account_id,
+                                        const char *cn, const char *domain,
+                                        int *deleted, xa_error *err);
+
 #endif

@@ -7,4 +7,10 @@
  * lock and never begins, commits or rolls back. */
 xa_status xa__policy_compile(xa_db *db, const char *bare_jid, xa_policy **out, xa_error *err);
 
+/* Internal helpers over a compiled snapshot. */
+int xa__policy_is_admin(const xa_policy *policy);
+int xa__policy_grants_subset(const xa_policy *target, const xa_policy *actor);
+int xa__policy_has_scoped(const xa_policy *policy, const char *grant,
+                          const char *role_name, int64_t now_ms);
+
 #endif

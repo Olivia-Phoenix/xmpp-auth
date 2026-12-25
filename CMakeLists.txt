@@ -52,8 +52,13 @@ add_library(xmpp_auth STATIC
     src/scram.c
     src/token.c
     src/policy.c
+    src/authz.c
+    src/domains.c
+    src/settings.c
+    src/accounts.c
     src/sqlite/xa_sqlite.c
-    src/sqlite/xa_sqlite_policy.c)
+    src/sqlite/xa_sqlite_policy.c
+    src/sqlite/xa_sqlite_admin.c)
 target_include_directories(xmpp_auth PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:include>)
@@ -102,4 +107,25 @@ if(XA_BUILD_TESTS)
         target_link_libraries(test_policy_eval PRIVATE Threads::Threads)
     endif()
     add_test(NAME xa_policy_eval COMMAND test_policy_eval)
+
+    add_executable(test_domains_settings
+        tests/test_domains_settings.c tests/test_util.c tests/fixture.c)
+    target_link_libraries(test_domains_settings PRIVATE xmpp_auth xa_sqlite3)
+    target_include_directories(test_domains_settings PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    if(NOT WIN32)
+        target_link_libraries(test_domains_settings PRIVATE Threads::Threads)
+    endif()
+    add_test(NAME xa_domains_settings COMMAND test_domains_settings)
+
+    add_executable(test_accounts tests/test_accounts.c tests/test_util.c tests/fixture.c)
+    target_link_libraries(test_accounts PRIVATE xmpp_auth xa_sqlite3)
+    target_include_directories(test_accounts PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    if(NOT WIN32)
+        target_link_libraries(test_accounts PRIVATE Threads::Threads)
+    endif()
+    add_test(NAME xa_accounts COMMAND test_accounts)
 endif()
