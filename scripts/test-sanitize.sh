@@ -34,6 +34,9 @@ if [ ! -f "$build_dir/build.ninja" ] \
     -DCMAKE_EXE_LINKER_FLAGS="$sanitize_flags"
 fi
 cmake --build "$build_dir"
+if [ "$mode" = tsan ]; then
+  export TSAN_OPTIONS="suppressions=$PWD/scripts/tsan-suppressions.txt${TSAN_OPTIONS:+:$TSAN_OPTIONS}"
+fi
 if [ "$mode" = tsan ] && command -v setarch >/dev/null 2>&1; then
   setarch "$(uname -m)" -R ctest --test-dir "$build_dir" --output-on-failure
 else
