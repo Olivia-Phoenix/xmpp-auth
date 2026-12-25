@@ -276,7 +276,7 @@ The concern is a stale **allow**: a role edit, role removal, restriction, sancti
 - Final grant strings and catalogue splits; internal storage of the catalogue.
 - Schema DDL and migration files; port interface shape and how contract tests run against adapters.
 - Token encoding details (base32 variant), TTL defaults, iteration-count constant.
-- Certificate binding value normalisation for CN/domain bindings; domain-name canonicalization (IDNA/precis) at registration.
+- Certificate binding value normalisation for CN/domain bindings; domain-name canonicalization (IDNA/precis) at registration — needs a shared helper library (tracked in `docs/follow-ups.md`).
 - Pagination and filter shape for lists and audit queries.
 - Whether the built-in admin role is seeded by the first migration or by bootstrap; account deletion cascade details.
 - XMPP error mapping, rate algorithm and other enforcement on the server side.
