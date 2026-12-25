@@ -62,7 +62,7 @@ static int case_bootstrap(void) {
     domains = NULL;
 
     /* Account exists, active, admin, holds the builtin admin role. */
-    T_ASSERT(xa_account_get(db, "admin@d.example", "admin@d.example", &info,
+    T_ASSERT(xa_account_get(db, "admin@d.example", "admin@d.example", 0, &info,
                             &err) == XA_OK);
     T_ASSERT(strcmp(info.jid, "admin@d.example") == 0);
     T_ASSERT(info.active == 1);

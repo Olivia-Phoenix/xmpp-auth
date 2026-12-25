@@ -67,7 +67,7 @@ static int case_create_and_scram(void) {
         "SELECT COUNT(*) FROM audit WHERE action='account.create' "
         "AND target='bob@d.example' AND actor='admin@d.example'") == 1);
 
-    T_ASSERT(xa_account_get(db, "admin@d.example", "bob@d.example", &info, &err) ==
+    T_ASSERT(xa_account_get(db, "admin@d.example", "bob@d.example", 0, &info, &err) ==
              XA_OK);
     T_ASSERT(strcmp(info.jid, "bob@d.example") == 0);
     T_ASSERT(info.active == 1);
@@ -109,7 +109,7 @@ static int case_create_and_scram(void) {
     T_ASSERT(xa_fx_int(path,
         "SELECT COUNT(*) FROM accounts WHERE jid='badpw@d.example'") == 0);
     T_ASSERT(xa_fx_int(path, "SELECT version FROM policy_version") == version);
-    T_ASSERT(xa_account_get(db, "admin@d.example", "nobody@d.example", &info,
+    T_ASSERT(xa_account_get(db, "admin@d.example", "nobody@d.example", 0, &info,
                             &err) == XA_NOT_FOUND);
     xa_account_info_free(&info);
 
@@ -117,7 +117,7 @@ static int case_create_and_scram(void) {
     xa_fx_exec(path, "INSERT INTO roles(name,builtin) VALUES('guest',0);");
     T_ASSERT(xa_account_create(db, "admin@d.example", "carol@d.example", "guest",
                                NULL, 120, &err) == XA_OK);
-    T_ASSERT(xa_account_get(db, "admin@d.example", "carol@d.example", &info, &err) ==
+    T_ASSERT(xa_account_get(db, "admin@d.example", "carol@d.example", 0, &info, &err) ==
              XA_OK);
     T_ASSERT(info.role_count == 1);
     T_ASSERT(strcmp(info.roles[0], "guest") == 0);
@@ -129,7 +129,7 @@ static int case_create_and_scram(void) {
                                NULL, 121, &err) == XA_NOT_FOUND);
     T_ASSERT(xa_account_create(db, "admin@d.example", "eve@second.example", NULL,
                                NULL, 130, &err) == XA_OK);
-    T_ASSERT(xa_account_get(db, "admin@d.example", "eve@second.example", &info,
+    T_ASSERT(xa_account_get(db, "admin@d.example", "eve@second.example", 0, &info,
                             &err) == XA_OK);
     T_ASSERT(strcmp(info.jid, "eve@second.example") == 0);
     xa_account_info_free(&info);
@@ -162,7 +162,7 @@ static int case_list(void) {
         "('second.example','amy','amy@second.example','active',0,130,NULL);");
 
     xa_error_clear(&err);
-    T_ASSERT(xa_account_list(db, "admin@d.example", NULL, &items, &count, &err) ==
+    T_ASSERT(xa_account_list(db, "admin@d.example", NULL, 0, &items, &count, &err) ==
              XA_OK);
     T_ASSERT(count == 4);
     T_ASSERT(strcmp(items[0].jid, "admin@d.example") == 0);
@@ -177,7 +177,7 @@ static int case_list(void) {
     items = NULL;
     count = 0;
 
-    T_ASSERT(xa_account_list(db, "admin@d.example", "second.example", &items, &count,
+    T_ASSERT(xa_account_list(db, "admin@d.example", "second.example", 0, &items, &count,
                              &err) == XA_OK);
     T_ASSERT(count == 1);
     T_ASSERT(strcmp(items[0].jid, "amy@second.example") == 0);
@@ -185,7 +185,7 @@ static int case_list(void) {
     items = NULL;
     count = 0;
 
-    T_ASSERT(xa_account_list(db, "admin@d.example", "d.example", &items, &count,
+    T_ASSERT(xa_account_list(db, "admin@d.example", "d.example", 0, &items, &count,
                              &err) == XA_OK);
     T_ASSERT(count == 3);
     T_ASSERT(strcmp(items[0].jid, "admin@d.example") == 0);
@@ -195,7 +195,7 @@ static int case_list(void) {
     items = NULL;
     count = 0;
 
-    T_ASSERT(xa_account_list(db, "admin@d.example", "nope.example", &items, &count,
+    T_ASSERT(xa_account_list(db, "admin@d.example", "nope.example", 0, &items, &count,
                              &err) == XA_OK);
     T_ASSERT(count == 0);
     xa_account_info_list_free(items, count);
@@ -204,16 +204,16 @@ static int case_list(void) {
 
     /* Reading requires account.read (or the admin bit). */
     xa_error_clear(&err);
-    T_ASSERT(xa_account_list(db, "bob@d.example", NULL, &items, &count, &err) ==
+    T_ASSERT(xa_account_list(db, "bob@d.example", NULL, 0, &items, &count, &err) ==
              XA_PERMISSION);
     T_ASSERT(err.code == XA_PERMISSION);
     T_ASSERT(items == NULL);
     T_ASSERT(count == 0);
-    T_ASSERT(xa_account_list(db, "nobody@d.example", NULL, &items, &count, &err) ==
+    T_ASSERT(xa_account_list(db, "nobody@d.example", NULL, 0, &items, &count, &err) ==
              XA_PERMISSION);
-    T_ASSERT(xa_account_get(db, "bob@d.example", "admin@d.example", &tmp, &err) ==
+    T_ASSERT(xa_account_get(db, "bob@d.example", "admin@d.example", 0, &tmp, &err) ==
              XA_PERMISSION);
-    T_ASSERT(xa_account_list(db, NULL, NULL, &items, &count, &err) ==
+    T_ASSERT(xa_account_list(db, NULL, NULL, 0, &items, &count, &err) ==
              XA_INVALID_ARGUMENT);
 
     xa_account_info_list_free(NULL, 0);
@@ -321,7 +321,7 @@ static int case_disable_enable_delete(void) {
     T_ASSERT(xa_fx_int(path,
         "SELECT COUNT(*) FROM audit WHERE action='account.disable' "
         "AND target='bob@d.example'") == 1);
-    T_ASSERT(xa_account_get(db, "admin@d.example", "bob@d.example", &info, &err) ==
+    T_ASSERT(xa_account_get(db, "admin@d.example", "bob@d.example", 0, &info, &err) ==
              XA_OK);
     T_ASSERT(info.active == 0);
     T_ASSERT(info.disabled_at == 200);
@@ -335,7 +335,7 @@ static int case_disable_enable_delete(void) {
 
     T_ASSERT(xa_account_enable(db, "admin@d.example", "bob@d.example", 210, &err) ==
              XA_OK);
-    T_ASSERT(xa_account_get(db, "admin@d.example", "bob@d.example", &info, &err) ==
+    T_ASSERT(xa_account_get(db, "admin@d.example", "bob@d.example", 0, &info, &err) ==
              XA_OK);
     T_ASSERT(info.active == 1);
     T_ASSERT(info.disabled_at == 0);
@@ -387,7 +387,7 @@ static int case_disable_enable_delete(void) {
         "AND target='bob@d.example'") == 1);
     T_ASSERT(xa_account_delete(db, "admin@d.example", "bob@d.example", 251, &err) ==
              XA_NOT_FOUND);
-    T_ASSERT(xa_account_get(db, "admin@d.example", "bob@d.example", &info, &err) ==
+    T_ASSERT(xa_account_get(db, "admin@d.example", "bob@d.example", 0, &info, &err) ==
              XA_NOT_FOUND);
     xa_account_info_free(&info);
 
@@ -425,7 +425,7 @@ static int case_admin_bit(void) {
     T_ASSERT(xa_admin_grant(db, "admin@d.example", "bob@d.example", 200, &err) ==
              XA_OK);
     T_ASSERT(xa_fx_int(path, "SELECT version FROM policy_version") == version + 1);
-    T_ASSERT(xa_account_get(db, "admin@d.example", "bob@d.example", &info, &err) ==
+    T_ASSERT(xa_account_get(db, "admin@d.example", "bob@d.example", 0, &info, &err) ==
              XA_OK);
     T_ASSERT(info.admin == 1);
     xa_account_info_free(&info);
@@ -474,7 +474,7 @@ static int case_admin_bit(void) {
     /* The active admin can re-enable it. */
     T_ASSERT(xa_account_enable(db, "admin@d.example", "bob@d.example", 230, &err) ==
              XA_OK);
-    T_ASSERT(xa_account_get(db, "admin@d.example", "bob@d.example", &info, &err) ==
+    T_ASSERT(xa_account_get(db, "admin@d.example", "bob@d.example", 0, &info, &err) ==
              XA_OK);
     T_ASSERT(info.active == 1);
     T_ASSERT(info.admin == 1);
@@ -484,7 +484,7 @@ static int case_admin_bit(void) {
      * first revoke bob's bit, leaving admin as the only active admin. */
     T_ASSERT(xa_admin_revoke(db, "admin@d.example", "bob@d.example", 240, &err) ==
              XA_OK);
-    T_ASSERT(xa_account_get(db, "admin@d.example", "bob@d.example", &info, &err) ==
+    T_ASSERT(xa_account_get(db, "admin@d.example", "bob@d.example", 0, &info, &err) ==
              XA_OK);
     T_ASSERT(info.admin == 0);
     xa_account_info_free(&info);
@@ -613,12 +613,12 @@ static int case_ceiling(void) {
     T_ASSERT(xa_fx_int(path, "SELECT version FROM policy_version") == version);
 
     /* Reads are exempt from the ceiling. */
-    T_ASSERT(xa_account_get(db, "help@d.example", "root2@d.example", &info, &err) ==
+    T_ASSERT(xa_account_get(db, "help@d.example", "root2@d.example", 0, &info, &err) ==
              XA_OK);
     T_ASSERT(info.admin == 1);
     T_ASSERT(info.active == 1);
     xa_account_info_free(&info);
-    T_ASSERT(xa_account_get(db, "help@d.example", "power@d.example", &info, &err) ==
+    T_ASSERT(xa_account_get(db, "help@d.example", "power@d.example", 0, &info, &err) ==
              XA_OK);
     T_ASSERT(info.admin == 0);
     T_ASSERT(info.role_count == 1);
@@ -638,7 +638,7 @@ static int case_ceiling(void) {
     /* A second helpdesk with the same grants can act on the first. */
     T_ASSERT(xa_account_disable(db, "help2@d.example", "help@d.example", 330,
                                 &err) == XA_OK);
-    T_ASSERT(xa_account_get(db, "admin@d.example", "help@d.example", &info, &err) ==
+    T_ASSERT(xa_account_get(db, "admin@d.example", "help@d.example", 0, &info, &err) ==
              XA_OK);
     T_ASSERT(info.active == 0);
     xa_account_info_free(&info);

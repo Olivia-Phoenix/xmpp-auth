@@ -199,7 +199,7 @@ static int case_restrictions(void) {
     present = -1;
     xa_error_clear(&err);
     T_ASSERT(xa_restriction_get(db, "admin@d.example", "dana@d.example",
-                                &present, &got, &err) == XA_OK);
+                                0, &present, &got, &err) == XA_OK);
     T_ASSERT(err.code == XA_OK);
     T_ASSERT(present == 1);
     T_ASSERT(got.deny_count == 1 && overlay_has_deny(&got, "msg.send"));
@@ -213,14 +213,14 @@ static int case_restrictions(void) {
     present = 0;
     memset(&got, 0, sizeof got);
     T_ASSERT(xa_restriction_get(db, "help@d.example", "dana@d.example",
-                                &present, &got, &err) == XA_OK);
+                                0, &present, &got, &err) == XA_OK);
     T_ASSERT(present == 1 && got.deny_count == 1);
     xa_overlay_free(&got);
 
     present = 0;
     memset(&got, 0, sizeof got);
     T_ASSERT(xa_restriction_get(db, "reader@d.example", "dana@d.example",
-                                &present, &got, &err) == XA_OK);
+                                0, &present, &got, &err) == XA_OK);
     T_ASSERT(present == 1 && got.room_count == 1);
     xa_overlay_free(&got);
 
@@ -257,7 +257,7 @@ static int case_restrictions(void) {
     present = 0;
     memset(&got, 0, sizeof got);
     T_ASSERT(xa_restriction_get(db, "admin@d.example", "dana@d.example",
-                                &present, &got, &err) == XA_OK);
+                                0, &present, &got, &err) == XA_OK);
     T_ASSERT(present == 1);
     T_ASSERT(got.deny_count == 1 && overlay_has_deny(&got, "room.create"));
     T_ASSERT(got.limit_count == 0);
@@ -292,7 +292,7 @@ static int case_restrictions(void) {
     memset(&got, 0xA5, sizeof got);
     present = -1;
     T_ASSERT(xa_restriction_get(db, "admin@d.example", "dana@d.example",
-                                &present, &got, &err) == XA_OK);
+                                0, &present, &got, &err) == XA_OK);
     T_ASSERT(present == 0);
     T_ASSERT(overlay_is_zero(&got));
     xa_overlay_free(&got);
@@ -464,7 +464,7 @@ static int case_restrictions(void) {
     present = -1;
     memset(&got, 0xA5, sizeof got);
     T_ASSERT(xa_restriction_get(db, "admin@d.example", "ghost@d.example",
-                                &present, &got, &err) == XA_NOT_FOUND);
+                                0, &present, &got, &err) == XA_NOT_FOUND);
     T_ASSERT(err.code == XA_NOT_FOUND);
     T_ASSERT(present == 0);
     T_ASSERT(overlay_is_zero(&got));
@@ -472,7 +472,7 @@ static int case_restrictions(void) {
     present = -1;
     memset(&got, 0xA5, sizeof got);
     T_ASSERT(xa_restriction_get(db, "guest1@d.example", "dana@d.example",
-                                &present, &got, &err) == XA_PERMISSION);
+                                0, &present, &got, &err) == XA_PERMISSION);
     T_ASSERT(err.code == XA_PERMISSION);
     T_ASSERT(present == 0);
     T_ASSERT(overlay_is_zero(&got));
@@ -497,7 +497,7 @@ static int case_restrictions(void) {
         present = 0;
         memset(&got, 0, sizeof got);
         T_ASSERT(xa_restriction_get(db, "admin@d.example", "dana@d.example",
-                                    &present, &got, &err) == XA_OK);
+                                    0, &present, &got, &err) == XA_OK);
         T_ASSERT(present == 1 && got.has_room_allowlist == 1);
         T_ASSERT(got.room_count == 1 && strcmp(got.rooms[0], room1023) == 0);
         xa_overlay_free(&got);
@@ -884,15 +884,15 @@ static int case_args_and_free(void) {
 
     memset(&got, 0x5A, sizeof got);
     T_ASSERT(xa_restriction_get(NULL, "admin@d.example", "dana@d.example",
-                                &present, &got, &err) == XA_INVALID_ARGUMENT);
-    T_ASSERT(xa_restriction_get(db, NULL, "dana@d.example", &present, &got,
+                                0, &present, &got, &err) == XA_INVALID_ARGUMENT);
+    T_ASSERT(xa_restriction_get(db, NULL, "dana@d.example", 0, &present, &got,
                                 &err) == XA_INVALID_ARGUMENT);
-    T_ASSERT(xa_restriction_get(db, "admin@d.example", NULL, &present, &got,
+    T_ASSERT(xa_restriction_get(db, "admin@d.example", NULL, 0, &present, &got,
                                 &err) == XA_INVALID_ARGUMENT);
-    T_ASSERT(xa_restriction_get(db, "admin@d.example", "dana@d.example", NULL,
+    T_ASSERT(xa_restriction_get(db, "admin@d.example", "dana@d.example", 0, NULL,
                                 &got, &err) == XA_INVALID_ARGUMENT);
     T_ASSERT(xa_restriction_get(db, "admin@d.example", "dana@d.example",
-                                &present, NULL, &err) == XA_INVALID_ARGUMENT);
+                                0, &present, NULL, &err) == XA_INVALID_ARGUMENT);
     T_ASSERT(present == 0);
     T_ASSERT(overlay_is_zero(&got));
 
@@ -981,9 +981,108 @@ static int case_args_and_free(void) {
 
     /* Viewing is not a change: account.read may read an admin-bit target. */
     T_ASSERT(xa_restriction_get(db, "reader@d.example", "root@d.example",
-                                &present, &got, &err) == XA_OK);
+                                0, &present, &got, &err) == XA_OK);
     T_ASSERT(present == 0 && overlay_is_zero(&got));
     xa_overlay_free(&got);
+
+    xa_close(db);
+    return 0;
+}
+
+static int case_read_paths_respect_sanction_expiry(void) {
+    static const char *const deny[] = {
+        "account.read", "role.manage", "restriction.manage", "audit.read"
+    };
+    static const xa_grant_row read_grants[] = {
+        { "account.read", NULL, 0, 0 },
+        { "role.manage", NULL, 0, 0 },
+        { "restriction.manage", NULL, 0, 0 },
+        { "audit.read", NULL, 0, 0 }
+    };
+    xa_overlay_input ov = { deny, 4, NULL, 0, 0, NULL, 0 };
+    char path[512];
+    xa_db *db = NULL;
+    xa_error err;
+    int64_t sid = 0;
+    xa_account_info info;
+    xa_account_info *accounts = NULL;
+    size_t account_count = 0;
+    xa_role role;
+    xa_role *roles = NULL;
+    size_t role_count = 0;
+    xa_overlay overlay;
+    int present = -1;
+    xa_audit_entry *entries = NULL;
+    size_t entry_count = 0;
+
+    T_ASSERT(setup_fixture("sanctions_read_time", path, sizeof path, &db) == 0);
+    T_ASSERT(xa_role_create(db, "admin@d.example", "allread", 110, &err) ==
+             XA_OK);
+    T_ASSERT(xa_role_set_grants(db, "admin@d.example", "allread", read_grants,
+                                4, 111, &err) == XA_OK);
+    T_ASSERT(xa_account_create(db, "admin@d.example", "allread@d.example",
+                               "allread", "pw", 112, &err) == XA_OK);
+
+    xa_error_clear(&err);
+    T_ASSERT(xa_sanction_issue(db, "admin@d.example", "allread@d.example", &ov,
+                               "read freeze", 1000, 100, &sid, &err) == XA_OK);
+    T_ASSERT(sid > 0);
+
+    /* now = expires_at - 1: the sanction still denies every read grant. */
+    xa_error_clear(&err);
+    T_ASSERT(xa_account_get(db, "allread@d.example", "allread@d.example", 999,
+                            &info, &err) == XA_PERMISSION);
+    T_ASSERT(err.code == XA_PERMISSION);
+    T_ASSERT(xa_account_list(db, "allread@d.example", NULL, 999, &accounts,
+                             &account_count, &err) == XA_PERMISSION);
+    T_ASSERT(accounts == NULL && account_count == 0);
+    T_ASSERT(xa_role_get(db, "allread@d.example", "allread", 999, &role,
+                         &err) == XA_PERMISSION);
+    T_ASSERT(xa_role_list(db, "allread@d.example", 999, &roles, &role_count,
+                          &err) == XA_PERMISSION);
+    T_ASSERT(roles == NULL && role_count == 0);
+    memset(&overlay, 0xA5, sizeof overlay);
+    T_ASSERT(xa_restriction_get(db, "allread@d.example", "allread@d.example",
+                                999, &present, &overlay, &err) == XA_PERMISSION);
+    T_ASSERT(present == 0 && overlay_is_zero(&overlay));
+    T_ASSERT(xa_audit_query(db, "allread@d.example", 0, 10, 999, &entries,
+                            &entry_count, &err) == XA_PERMISSION);
+    T_ASSERT(entries == NULL && entry_count == 0);
+
+    /* now = expires_at: expiry needs no write; every read succeeds. */
+    xa_error_clear(&err);
+    memset(&info, 0, sizeof info);
+    T_ASSERT(xa_account_get(db, "allread@d.example", "allread@d.example", 1000,
+                            &info, &err) == XA_OK);
+    T_ASSERT(strcmp(info.jid, "allread@d.example") == 0);
+    xa_account_info_free(&info);
+    T_ASSERT(xa_account_list(db, "allread@d.example", NULL, 1000, &accounts,
+                             &account_count, &err) == XA_OK);
+    T_ASSERT(accounts != NULL && account_count > 0);
+    xa_account_info_list_free(accounts, account_count);
+    accounts = NULL;
+    account_count = 0;
+    memset(&role, 0, sizeof role);
+    T_ASSERT(xa_role_get(db, "allread@d.example", "allread", 1000, &role,
+                         &err) == XA_OK);
+    T_ASSERT(strcmp(role.name, "allread") == 0);
+    xa_role_free(&role);
+    T_ASSERT(xa_role_list(db, "allread@d.example", 1000, &roles, &role_count,
+                          &err) == XA_OK);
+    T_ASSERT(roles != NULL && role_count > 0);
+    xa_role_list_free(roles, role_count);
+    roles = NULL;
+    role_count = 0;
+    memset(&overlay, 0, sizeof overlay);
+    present = -1;
+    T_ASSERT(xa_restriction_get(db, "allread@d.example", "allread@d.example",
+                                1000, &present, &overlay, &err) == XA_OK);
+    T_ASSERT(present == 0 && overlay_is_zero(&overlay));
+    xa_overlay_free(&overlay);
+    T_ASSERT(xa_audit_query(db, "allread@d.example", 0, 10, 1000, &entries,
+                            &entry_count, &err) == XA_OK);
+    T_ASSERT(entries != NULL && entry_count > 0);
+    xa_audit_entry_list_free(entries, entry_count);
 
     xa_close(db);
     return 0;
@@ -993,5 +1092,6 @@ int main(void) {
     T_ASSERT(case_restrictions() == 0);
     T_ASSERT(case_sanctions() == 0);
     T_ASSERT(case_args_and_free() == 0);
+    T_ASSERT(case_read_paths_respect_sanction_expiry() == 0);
     return 0;
 }

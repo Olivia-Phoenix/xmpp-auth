@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "authz.h"
 #include "internal.h"
 #include "policy.h"
 #include "policy_cache.h"
@@ -150,6 +151,7 @@ void xa_policy_free(xa_policy *policy) {
 }
 
 xa_status xa_policy_open(xa_db *db, const char *bare_jid, xa_policy **out, xa_error *err) {
+    char canon[XA_JID_BUF];
     xa_status status;
 
     if (err != NULL) xa_error_clear(err);
@@ -158,9 +160,12 @@ xa_status xa_policy_open(xa_db *db, const char *bare_jid, xa_policy **out, xa_er
         xa__seterr(err, XA_INVALID_ARGUMENT, "database, bare JID and out are required");
         return XA_INVALID_ARGUMENT;
     }
+    status = xa__jid_canonical(bare_jid, canon, sizeof canon, NULL, 0, NULL, 0,
+                               err);
+    if (status != XA_OK) return status;
 
     xa__db_lock(db);
-    status = xa__cache_policy_open(db, bare_jid, out, err);
+    status = xa__cache_policy_open(db, canon, out, err);
     xa__db_unlock(db);
     return status;
 }

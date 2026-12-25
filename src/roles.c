@@ -333,7 +333,7 @@ static const char *const ROLE_READ_GRANTS[] = {
 };
 
 xa_status xa_role_get(xa_db *db, const char *actor, const char *name,
-                      xa_role *out, xa_error *err) {
+                      int64_t now_ms, xa_role *out, xa_error *err) {
     xa_status status;
     int found = 0;
 
@@ -347,8 +347,8 @@ xa_status xa_role_get(xa_db *db, const char *actor, const char *name,
     xa__db_lock(db);
     status = xa__tx_begin_read(db, err);
     if (status == XA_OK) {
-        status = xa__actor_require_any(db, actor, 0, ROLE_READ_GRANTS, NULL,
-                                       err);
+        status = xa__actor_require_any(db, actor, now_ms, ROLE_READ_GRANTS,
+                                       NULL, err);
         if (status == XA_OK && !xa__role_name_valid(name)) {
             xa__seterr(err, XA_INVALID_ARGUMENT, "invalid role name");
             status = XA_INVALID_ARGUMENT;
@@ -371,8 +371,8 @@ xa_status xa_role_get(xa_db *db, const char *actor, const char *name,
     return status;
 }
 
-xa_status xa_role_list(xa_db *db, const char *actor, xa_role **out,
-                       size_t *count, xa_error *err) {
+xa_status xa_role_list(xa_db *db, const char *actor, int64_t now_ms,
+                       xa_role **out, size_t *count, xa_error *err) {
     xa_status status;
 
     if (err != NULL) xa_error_clear(err);
@@ -386,8 +386,8 @@ xa_status xa_role_list(xa_db *db, const char *actor, xa_role **out,
     xa__db_lock(db);
     status = xa__tx_begin_read(db, err);
     if (status == XA_OK) {
-        status = xa__actor_require_any(db, actor, 0, ROLE_READ_GRANTS, NULL,
-                                       err);
+        status = xa__actor_require_any(db, actor, now_ms, ROLE_READ_GRANTS,
+                                       NULL, err);
         if (status == XA_OK)
             status = xa__store_role_list(db, out, count, err);
         if (status == XA_OK) {

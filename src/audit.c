@@ -18,8 +18,8 @@ void xa_audit_entry_list_free(xa_audit_entry *items, size_t count) {
 }
 
 xa_status xa_audit_query(xa_db *db, const char *actor, int64_t after_id,
-                         size_t limit, xa_audit_entry **out, size_t *count,
-                         xa_error *err) {
+                         size_t limit, int64_t now_ms, xa_audit_entry **out,
+                         size_t *count, xa_error *err) {
     xa_policy *actor_pol = NULL;
     xa_status status;
     size_t effective;
@@ -37,8 +37,8 @@ xa_status xa_audit_query(xa_db *db, const char *actor, int64_t after_id,
     xa__db_lock(db);
     status = xa__tx_begin_read(db, err);
     if (status == XA_OK) {
-        status = xa__actor_require(db, actor, 0, 0, "audit.read", &actor_pol,
-                                   err);
+        status = xa__actor_require(db, actor, now_ms, 0, "audit.read",
+                                   &actor_pol, err);
         if (status == XA_OK)
             status = xa__store_audit_query(db, after_id, effective, out, count,
                                            err);

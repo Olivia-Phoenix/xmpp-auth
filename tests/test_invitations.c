@@ -468,7 +468,7 @@ static int case_redeem(void) {
         "WHERE a.jid='bob@b.example'") == 2);
 
     xa_error_clear(&err);
-    T_ASSERT(xa_account_get(db, "admin@d.example", "bob@b.example", &info,
+    T_ASSERT(xa_account_get(db, "admin@d.example", "bob@b.example", 0, &info,
                             &err) == XA_OK);
     T_ASSERT(info.active == 1);
     T_ASSERT(info.admin == 0);

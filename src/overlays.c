@@ -235,8 +235,8 @@ static const char *const RESTRICTION_READ_GRANTS[] = {
 };
 
 xa_status xa_restriction_get(xa_db *db, const char *actor,
-                             const char *account_jid, int *present,
-                             xa_overlay *out, xa_error *err) {
+                             const char *account_jid, int64_t now_ms,
+                             int *present, xa_overlay *out, xa_error *err) {
     char canon[XA_JID_BUF];
     xa_status status;
     int64_t account_id = 0;
@@ -255,8 +255,8 @@ xa_status xa_restriction_get(xa_db *db, const char *actor,
     xa__db_lock(db);
     status = xa__tx_begin_read(db, err);
     if (status == XA_OK) {
-        status = xa__actor_require_any(db, actor, 0, RESTRICTION_READ_GRANTS,
-                                       NULL, err);
+        status = xa__actor_require_any(db, actor, now_ms,
+                                       RESTRICTION_READ_GRANTS, NULL, err);
         if (status == XA_OK)
             status = xa__jid_canonical(account_jid, canon, sizeof canon, NULL,
                                        0, NULL, 0, err);

@@ -570,6 +570,60 @@ static int case_null_policy(void) {
     return 0;
 }
 
+static int case_canonical_jid(void) {
+    char path[512];
+    xa_db *db = NULL;
+    xa_policy *p1 = NULL;
+    xa_policy *p2 = NULL;
+    xa_error err;
+    xa_account_info info;
+
+    T_ASSERT(fresh_db("policy_eval_canon", path, sizeof path, &db) == XA_OK);
+    xa_fx_exec(path,
+        DOMAIN_D
+        "INSERT INTO roles(id,name,builtin) VALUES(2,'guest',0);"
+        "INSERT INTO role_grants(role_id,grant_name,scope_role_id,value) VALUES"
+        "(2,'msg.send',0,NULL),(2,'limit.msg_per_min',0,10);"
+        "INSERT INTO accounts(id,domain,localpart,jid,state,admin,created_at) VALUES"
+        "(1,'d.example','dana','dana@d.example','active',0,1),"
+        "(2,'d.example','admin','admin@d.example','active',1,1);"
+        "INSERT INTO account_roles(account_id,role_id,assigned_at,assigned_by) VALUES"
+        "(1,2,1,'fixture');");
+
+    /* Uppercase domain canonicalizes to the same policy as lowercase. */
+    xa_error_clear(&err);
+    T_ASSERT(xa_policy_open(db, "dana@D.Example", &p1, &err) == XA_OK);
+    T_ASSERT(err.code == XA_OK);
+    T_ASSERT(p1 != NULL);
+    T_ASSERT(xa_policy_active(p1) == 1);
+    T_ASSERT(xa_policy_can(p1, "msg.send", NULL, 100) == 1);
+    T_ASSERT(xa_policy_limit(p1, "limit.msg_per_min", 100) == 10);
+
+    T_ASSERT(xa_policy_open(db, "dana@d.example", &p2, &err) == XA_OK);
+    T_ASSERT(p2 != NULL);
+    T_ASSERT(p1 == p2);
+    T_ASSERT(xa_policy_can(p2, "msg.send", NULL, 100) == 1);
+    T_ASSERT(xa_policy_limit(p2, "limit.msg_per_min", 100) == 10);
+    xa_policy_free(p2);
+    p2 = NULL;
+    xa_policy_free(p1);
+    p1 = NULL;
+
+    /* Malformed JID returns the same status as xa_account_get. */
+    xa_error_clear(&err);
+    T_ASSERT(xa_policy_open(db, "not-a-jid", &p2, &err) ==
+             XA_INVALID_ARGUMENT);
+    T_ASSERT(err.code == XA_INVALID_ARGUMENT);
+    T_ASSERT(p2 == NULL);
+    xa_error_clear(&err);
+    T_ASSERT(xa_account_get(db, "admin@d.example", "not-a-jid", 0, &info,
+                            &err) == XA_INVALID_ARGUMENT);
+    T_ASSERT(err.code == XA_INVALID_ARGUMENT);
+
+    xa_close(db);
+    return 0;
+}
+
 int main(void) {
     T_ASSERT(case_unknown_and_no_roles() == 0);
     T_ASSERT(case_union() == 0);
@@ -583,5 +637,6 @@ int main(void) {
     T_ASSERT(case_disabled() == 0);
     T_ASSERT(case_worked_example() == 0);
     T_ASSERT(case_null_policy() == 0);
+    T_ASSERT(case_canonical_jid() == 0);
     return 0;
 }

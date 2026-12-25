@@ -61,7 +61,7 @@ static int case_rows_pagination_and_permissions(void) {
 
     /* First two rows ascending by id with all fields. */
     xa_error_clear(&err);
-    T_ASSERT(xa_audit_query(db, "admin@d.example", 0, 2, &items, &count,
+    T_ASSERT(xa_audit_query(db, "admin@d.example", 0, 2, 0, &items, &count,
                             &err) == XA_OK);
     T_ASSERT(err.code == XA_OK);
     T_ASSERT(count == 2);
@@ -93,7 +93,7 @@ static int case_rows_pagination_and_permissions(void) {
         size_t i;
 
         xa_error_clear(&err);
-        T_ASSERT(xa_audit_query(db, "admin@d.example", after, 3, &items,
+        T_ASSERT(xa_audit_query(db, "admin@d.example", after, 3, 0, &items,
                                 &count, &err) == XA_OK);
         T_ASSERT(count <= 3);
         if (count == 0) break;
@@ -112,22 +112,22 @@ static int case_rows_pagination_and_permissions(void) {
 
     /* Permission checks: helpdesk lacks audit.read. */
     xa_error_clear(&err);
-    T_ASSERT(xa_audit_query(db, "help@d.example", 0, 10, &items, &count,
+    T_ASSERT(xa_audit_query(db, "help@d.example", 0, 10, 0, &items, &count,
                             &err) == XA_PERMISSION);
     T_ASSERT(err.code == XA_PERMISSION);
     T_ASSERT(items == NULL);
     T_ASSERT(count == 0);
     xa_error_clear(&err);
-    T_ASSERT(xa_audit_query(db, "plain@d.example", 0, 10, &items, &count,
+    T_ASSERT(xa_audit_query(db, "plain@d.example", 0, 10, 0, &items, &count,
                             &err) == XA_PERMISSION);
     xa_error_clear(&err);
-    T_ASSERT(xa_audit_query(db, "nobody@d.example", 0, 10, &items, &count,
+    T_ASSERT(xa_audit_query(db, "nobody@d.example", 0, 10, 0, &items, &count,
                             &err) == XA_PERMISSION);
     T_ASSERT(err.code == XA_PERMISSION);
 
     /* Holder of audit.read passes. */
     xa_error_clear(&err);
-    T_ASSERT(xa_audit_query(db, "auditor@d.example", 0, 10, &items, &count,
+    T_ASSERT(xa_audit_query(db, "auditor@d.example", 0, 10, 0, &items, &count,
                             &err) == XA_OK);
     T_ASSERT(count > 0);
     xa_audit_entry_list_free(items, count);
@@ -136,7 +136,7 @@ static int case_rows_pagination_and_permissions(void) {
 
     /* Admin bit alone passes without any role. */
     xa_error_clear(&err);
-    T_ASSERT(xa_audit_query(db, "root@d.example", 0, 10, &items, &count,
+    T_ASSERT(xa_audit_query(db, "root@d.example", 0, 10, 0, &items, &count,
                             &err) == XA_OK);
     T_ASSERT(count > 0);
     xa_audit_entry_list_free(items, count);
@@ -148,14 +148,14 @@ static int case_rows_pagination_and_permissions(void) {
     T_ASSERT(xa_account_disable(db, "admin@d.example", "auditor@d.example",
                                 1100, &err) == XA_OK);
     xa_error_clear(&err);
-    T_ASSERT(xa_audit_query(db, "auditor@d.example", 0, 10, &items, &count,
+    T_ASSERT(xa_audit_query(db, "auditor@d.example", 0, 10, 0, &items, &count,
                             &err) == XA_PERMISSION);
     T_ASSERT(err.code == XA_PERMISSION);
     xa_error_clear(&err);
     T_ASSERT(xa_account_enable(db, "admin@d.example", "auditor@d.example",
                                1101, &err) == XA_OK);
     xa_error_clear(&err);
-    T_ASSERT(xa_audit_query(db, "auditor@d.example", 0, 10, &items, &count,
+    T_ASSERT(xa_audit_query(db, "auditor@d.example", 0, 10, 0, &items, &count,
                             &err) == XA_OK);
     xa_audit_entry_list_free(items, count);
     items = NULL;
@@ -163,17 +163,17 @@ static int case_rows_pagination_and_permissions(void) {
 
     /* Argument validation. */
     xa_error_clear(&err);
-    T_ASSERT(xa_audit_query(NULL, "admin@d.example", 0, 1, &items, &count,
+    T_ASSERT(xa_audit_query(NULL, "admin@d.example", 0, 1, 0, &items, &count,
                             &err) == XA_INVALID_ARGUMENT);
     T_ASSERT(err.code == XA_INVALID_ARGUMENT);
     xa_error_clear(&err);
-    T_ASSERT(xa_audit_query(db, NULL, 0, 1, &items, &count, &err) ==
+    T_ASSERT(xa_audit_query(db, NULL, 0, 1, 0, &items, &count, &err) ==
              XA_INVALID_ARGUMENT);
     xa_error_clear(&err);
-    T_ASSERT(xa_audit_query(db, "admin@d.example", 0, 1, NULL, &count, &err) ==
+    T_ASSERT(xa_audit_query(db, "admin@d.example", 0, 1, 0, NULL, &count, &err) ==
              XA_INVALID_ARGUMENT);
     xa_error_clear(&err);
-    T_ASSERT(xa_audit_query(db, "admin@d.example", 0, 1, &items, NULL, &err) ==
+    T_ASSERT(xa_audit_query(db, "admin@d.example", 0, 1, 0, &items, NULL, &err) ==
              XA_INVALID_ARGUMENT);
 
     xa_audit_entry_list_free(NULL, 0);
@@ -210,7 +210,7 @@ static int case_sanction_row(void) {
     T_ASSERT(xa_fx_int(path, "SELECT COUNT(*) FROM audit") == audit_count + 1);
 
     xa_error_clear(&err);
-    T_ASSERT(xa_audit_query(db, "admin@d.example", 0, 100, &items, &count,
+    T_ASSERT(xa_audit_query(db, "admin@d.example", 0, 100, 0, &items, &count,
                             &err) == XA_OK);
     T_ASSERT(count > 0);
     for (size_t i = 0; i < count; i++) {
@@ -242,7 +242,7 @@ static int case_limits(void) {
 
     /* Limit 0 means the default of 100. */
     xa_error_clear(&err);
-    T_ASSERT(xa_audit_query(db, "admin@d.example", 0, 0, &items, &count,
+    T_ASSERT(xa_audit_query(db, "admin@d.example", 0, 0, 0, &items, &count,
                             &err) == XA_OK);
     T_ASSERT(count < 100);
     {
@@ -261,7 +261,7 @@ static int case_limits(void) {
     T_ASSERT(xa_fx_int(path, "SELECT COUNT(*) FROM audit") > 1000);
 
     xa_error_clear(&err);
-    T_ASSERT(xa_audit_query(db, "admin@d.example", 0, 0, &items, &count,
+    T_ASSERT(xa_audit_query(db, "admin@d.example", 0, 0, 0, &items, &count,
                             &err) == XA_OK);
     T_ASSERT(count == 100);
     xa_audit_entry_list_free(items, count);
@@ -270,7 +270,7 @@ static int case_limits(void) {
 
     /* Limit above 1000 is capped at 1000. */
     xa_error_clear(&err);
-    T_ASSERT(xa_audit_query(db, "admin@d.example", 0, 5000, &items, &count,
+    T_ASSERT(xa_audit_query(db, "admin@d.example", 0, 5000, 0, &items, &count,
                             &err) == XA_OK);
     T_ASSERT(count == 1000);
     xa_audit_entry_list_free(items, count);
@@ -278,7 +278,7 @@ static int case_limits(void) {
     count = 0;
 
     xa_error_clear(&err);
-    T_ASSERT(xa_audit_query(db, "admin@d.example", 0, 1001, &items, &count,
+    T_ASSERT(xa_audit_query(db, "admin@d.example", 0, 1001, 0, &items, &count,
                             &err) == XA_OK);
     T_ASSERT(count == 1000);
     xa_audit_entry_list_free(items, count);
@@ -286,7 +286,7 @@ static int case_limits(void) {
     count = 0;
 
     xa_error_clear(&err);
-    T_ASSERT(xa_audit_query(db, "admin@d.example", 0, 1, &items, &count,
+    T_ASSERT(xa_audit_query(db, "admin@d.example", 0, 1, 0, &items, &count,
                             &err) == XA_OK);
     T_ASSERT(count == 1);
     xa_audit_entry_list_free(items, count);

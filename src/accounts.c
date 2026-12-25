@@ -238,7 +238,7 @@ done:
 }
 
 xa_status xa_account_get(xa_db *db, const char *actor, const char *jid,
-                         xa_account_info *out, xa_error *err) {
+                         int64_t now_ms, xa_account_info *out, xa_error *err) {
     char canon[XA_JID_BUF];
     xa_status status;
     int found = 0;
@@ -253,7 +253,8 @@ xa_status xa_account_get(xa_db *db, const char *actor, const char *jid,
     xa__db_lock(db);
     status = xa__tx_begin_read(db, err);
     if (status == XA_OK) {
-        status = xa__actor_require(db, actor, 0, 0, "account.read", NULL, err);
+        status = xa__actor_require(db, actor, now_ms, 0, "account.read", NULL,
+                                   err);
         if (status == XA_OK)
             status = xa__jid_canonical(jid, canon, sizeof canon, NULL, 0, NULL, 0,
                                        err);
@@ -276,8 +277,8 @@ xa_status xa_account_get(xa_db *db, const char *actor, const char *jid,
 }
 
 xa_status xa_account_list(xa_db *db, const char *actor,
-                          const char *domain_or_null, xa_account_info **out,
-                          size_t *count, xa_error *err) {
+                          const char *domain_or_null, int64_t now_ms,
+                          xa_account_info **out, size_t *count, xa_error *err) {
     char domain[XA_DOMAIN_BUF];
     const char *filter = NULL;
     xa_status status;
@@ -293,7 +294,8 @@ xa_status xa_account_list(xa_db *db, const char *actor,
     xa__db_lock(db);
     status = xa__tx_begin_read(db, err);
     if (status == XA_OK) {
-        status = xa__actor_require(db, actor, 0, 0, "account.read", NULL, err);
+        status = xa__actor_require(db, actor, now_ms, 0, "account.read", NULL,
+                                   err);
         if (status == XA_OK && domain_or_null != NULL) {
             status = xa__domain_canonical(domain_or_null, domain, sizeof domain,
                                           err);

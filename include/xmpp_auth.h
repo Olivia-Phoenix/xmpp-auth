@@ -85,6 +85,9 @@ const xa_setting_info *xa_setting_at(size_t index);
 typedef struct xa_db xa_db;
 typedef struct xa_policy xa_policy;
 
+/* Policy lookup accepts the same bare-JID forms as the rest of the API: the
+ * JID is canonicalized (domain lower-cased) before the cache lookup, and a
+ * malformed JID yields XA_INVALID_ARGUMENT. */
 xa_status xa_policy_open(xa_db *db, const char *bare_jid, xa_policy **out, xa_error *err);
 void xa_policy_free(xa_policy *policy);
 int xa_policy_active(const xa_policy *policy);
@@ -255,10 +258,10 @@ xa_status xa_account_create(xa_db *db, const char *actor, const char *jid,
                             const char *prepared_password_or_null,
                             int64_t now_ms, xa_error *err);
 xa_status xa_account_get(xa_db *db, const char *actor, const char *jid,
-                         xa_account_info *out, xa_error *err);
+                         int64_t now_ms, xa_account_info *out, xa_error *err);
 xa_status xa_account_list(xa_db *db, const char *actor,
-                          const char *domain_or_null, xa_account_info **out,
-                          size_t *count, xa_error *err);
+                          const char *domain_or_null, int64_t now_ms,
+                          xa_account_info **out, size_t *count, xa_error *err);
 xa_status xa_account_disable(xa_db *db, const char *actor, const char *jid,
                              int64_t now_ms, xa_error *err);
 xa_status xa_account_enable(xa_db *db, const char *actor, const char *jid,
@@ -290,9 +293,9 @@ xa_status xa_role_set_grants(xa_db *db, const char *actor, const char *name,
 xa_status xa_role_delete(xa_db *db, const char *actor, const char *name,
                          int64_t now_ms, xa_error *err);
 xa_status xa_role_get(xa_db *db, const char *actor, const char *name,
-                      xa_role *out, xa_error *err);
-xa_status xa_role_list(xa_db *db, const char *actor, xa_role **out,
-                       size_t *count, xa_error *err);
+                      int64_t now_ms, xa_role *out, xa_error *err);
+xa_status xa_role_list(xa_db *db, const char *actor, int64_t now_ms,
+                       xa_role **out, size_t *count, xa_error *err);
 xa_status xa_role_assign(xa_db *db, const char *actor, const char *account_jid,
                          const char *role, int64_t now_ms, xa_error *err);
 xa_status xa_role_unassign(xa_db *db, const char *actor, const char *account_jid,
@@ -303,8 +306,8 @@ xa_status xa_restriction_set(xa_db *db, const char *actor,
                              const xa_overlay_input *overlay_or_null,
                              int64_t now_ms, xa_error *err);
 xa_status xa_restriction_get(xa_db *db, const char *actor,
-                             const char *account_jid, int *present,
-                             xa_overlay *out, xa_error *err);
+                             const char *account_jid, int64_t now_ms,
+                             int *present, xa_overlay *out, xa_error *err);
 xa_status xa_sanction_issue(xa_db *db, const char *actor,
                             const char *account_jid,
                             const xa_overlay_input *overlay, const char *reason,
@@ -344,8 +347,8 @@ xa_status xa_auth_external_check(xa_db *db, const char *authzid,
 xa_status xa_auth_bind_check(xa_db *db, const char *bare_jid, int *allowed,
                              xa_error *err);
 xa_status xa_audit_query(xa_db *db, const char *actor, int64_t after_id,
-                         size_t limit, xa_audit_entry **out, size_t *count,
-                         xa_error *err);
+                         size_t limit, int64_t now_ms,
+                         xa_audit_entry **out, size_t *count, xa_error *err);
 
 #ifdef __cplusplus
 }

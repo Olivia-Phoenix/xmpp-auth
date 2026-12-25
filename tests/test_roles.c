@@ -127,11 +127,11 @@ static int case_create_validation(void) {
 
     /* Getting without permission is denied. */
     memset(&role, 0, sizeof role);
-    T_ASSERT(xa_role_get(db, "bob@d.example", "guest", &role, &err) ==
+    T_ASSERT(xa_role_get(db, "bob@d.example", "guest", 0, &role, &err) ==
              XA_PERMISSION);
     T_ASSERT(err.code == XA_PERMISSION);
-    T_ASSERT(xa_role_get(db, NULL, "guest", &role, &err) == XA_INVALID_ARGUMENT);
-    T_ASSERT(xa_role_get(db, "admin@d.example", "guest", NULL, &err) ==
+    T_ASSERT(xa_role_get(db, NULL, "guest", 0, &role, &err) == XA_INVALID_ARGUMENT);
+    T_ASSERT(xa_role_get(db, "admin@d.example", "guest", 0, NULL, &err) ==
              XA_INVALID_ARGUMENT);
 
     xa_role_free(NULL);
@@ -198,7 +198,7 @@ static int case_set_grants_and_get(void) {
         "AND scope_role_id=0 AND value IS NULL") == 1);
 
     xa_error_clear(&err);
-    T_ASSERT(xa_role_get(db, "admin@d.example", "guest", &role, &err) == XA_OK);
+    T_ASSERT(xa_role_get(db, "admin@d.example", "guest", 0, &role, &err) == XA_OK);
     T_ASSERT(err.code == XA_OK);
     T_ASSERT(strcmp(role.name, "guest") == 0);
     T_ASSERT(role.builtin == 0);
@@ -291,7 +291,7 @@ static int case_set_grants_and_get(void) {
     }
     T_ASSERT(xa_fx_int(path, "SELECT version FROM policy_version") == version);
     T_ASSERT(xa_fx_int(path, "SELECT COUNT(*) FROM audit") == audit_count);
-    T_ASSERT(xa_role_get(db, "admin@d.example", "guest", &role, &err) == XA_OK);
+    T_ASSERT(xa_role_get(db, "admin@d.example", "guest", 0, &role, &err) == XA_OK);
     T_ASSERT(role.grant_count == 4);
     xa_role_free(&role);
 
@@ -303,7 +303,7 @@ static int case_set_grants_and_get(void) {
 
         T_ASSERT(xa_role_set_grants(db, "admin@d.example", "member", unlimited, 1,
                                     140, &err) == XA_OK);
-        T_ASSERT(xa_role_get(db, "admin@d.example", "member", &role, &err) ==
+        T_ASSERT(xa_role_get(db, "admin@d.example", "member", 0, &role, &err) ==
                  XA_OK);
         T_ASSERT(role.grant_count == 1);
         T_ASSERT(role.grants[0].has_value == 1);
@@ -315,7 +315,7 @@ static int case_set_grants_and_get(void) {
     /* Count 0 clears all rows. */
     T_ASSERT(xa_role_set_grants(db, "admin@d.example", "guest", NULL, 0, 150,
                                 &err) == XA_OK);
-    T_ASSERT(xa_role_get(db, "admin@d.example", "guest", &role, &err) == XA_OK);
+    T_ASSERT(xa_role_get(db, "admin@d.example", "guest", 0, &role, &err) == XA_OK);
     T_ASSERT(role.grant_count == 0);
     T_ASSERT(role.grants == NULL);
     xa_role_free(&role);
@@ -334,7 +334,7 @@ static int case_set_grants_and_get(void) {
     T_ASSERT(xa_role_set_grants(db, "admin@d.example", "guest", rows, 4, 170,
                                 &err) == XA_OK);
 
-    T_ASSERT(xa_role_list(db, "admin@d.example", &items, &count, &err) == XA_OK);
+    T_ASSERT(xa_role_list(db, "admin@d.example", 0, &items, &count, &err) == XA_OK);
     T_ASSERT(count == 3);
     T_ASSERT(strcmp(items[0].name, "admin") == 0);
     T_ASSERT(items[0].builtin == 1);
@@ -368,10 +368,10 @@ static int case_set_grants_and_get(void) {
     T_ASSERT(items[2].grant_count == 1);
     xa_role_list_free(items, count);
 
-    T_ASSERT(xa_role_get(db, "admin@d.example", "ghost", &role, &err) ==
+    T_ASSERT(xa_role_get(db, "admin@d.example", "ghost", 0, &role, &err) ==
              XA_NOT_FOUND);
     T_ASSERT(err.code == XA_NOT_FOUND);
-    T_ASSERT(xa_role_get(db, "admin@d.example", "Bad", &role, &err) ==
+    T_ASSERT(xa_role_get(db, "admin@d.example", "Bad", 0, &role, &err) ==
              XA_INVALID_ARGUMENT);
 
     xa_close(db);
@@ -412,11 +412,11 @@ static int case_get_list_permissions(void) {
 
     /* account.read alone may read roles. */
     xa_error_clear(&err);
-    T_ASSERT(xa_role_get(db, "bob@d.example", "admin", &role, &err) == XA_OK);
+    T_ASSERT(xa_role_get(db, "bob@d.example", "admin", 0, &role, &err) == XA_OK);
     T_ASSERT(role.builtin == 1);
     T_ASSERT(strcmp(role.name, "admin") == 0);
     xa_role_free(&role);
-    T_ASSERT(xa_role_list(db, "bob@d.example", &items, &count, &err) == XA_OK);
+    T_ASSERT(xa_role_list(db, "bob@d.example", 0, &items, &count, &err) == XA_OK);
     T_ASSERT(count == 4);
     T_ASSERT(strcmp(items[0].name, "admin") == 0);
     T_ASSERT(strcmp(items[1].name, "guest") == 0);
@@ -428,16 +428,16 @@ static int case_get_list_permissions(void) {
 
     /* Nobody without role.manage or account.read may read or list roles. */
     xa_error_clear(&err);
-    T_ASSERT(xa_role_get(db, "carol@d.example", "guest", &role, &err) ==
+    T_ASSERT(xa_role_get(db, "carol@d.example", "guest", 0, &role, &err) ==
              XA_PERMISSION);
     T_ASSERT(err.code == XA_PERMISSION);
-    T_ASSERT(xa_role_list(db, "carol@d.example", &items, &count, &err) ==
+    T_ASSERT(xa_role_list(db, "carol@d.example", 0, &items, &count, &err) ==
              XA_PERMISSION);
     T_ASSERT(items == NULL);
     T_ASSERT(count == 0);
-    T_ASSERT(xa_role_get(db, "nobody@d.example", "guest", &role, &err) ==
+    T_ASSERT(xa_role_get(db, "nobody@d.example", "guest", 0, &role, &err) ==
              XA_PERMISSION);
-    T_ASSERT(xa_role_list(db, "nobody@d.example", &items, &count, &err) ==
+    T_ASSERT(xa_role_list(db, "nobody@d.example", 0, &items, &count, &err) ==
              XA_PERMISSION);
     /* account.read does not grant role management. */
     T_ASSERT(xa_role_create(db, "bob@d.example", "extra", 130, &err) ==
@@ -449,7 +449,7 @@ static int case_get_list_permissions(void) {
     T_ASSERT(xa_role_create(db, "dave@d.example", "temp", 140, &err) == XA_OK);
     T_ASSERT(xa_role_set_grants(db, "dave@d.example", "temp", msg_send, 1, 141,
                                 &err) == XA_OK);
-    T_ASSERT(xa_role_get(db, "dave@d.example", "temp", &role, &err) == XA_OK);
+    T_ASSERT(xa_role_get(db, "dave@d.example", "temp", 0, &role, &err) == XA_OK);
     T_ASSERT(role.grant_count == 1);
     T_ASSERT(strcmp(role.grants[0].grant, "msg.send") == 0);
     xa_role_free(&role);
@@ -458,11 +458,11 @@ static int case_get_list_permissions(void) {
              XA_CONFLICT);
 
     /* Argument checks. */
-    T_ASSERT(xa_role_list(db, "bob@d.example", NULL, &count, &err) ==
+    T_ASSERT(xa_role_list(db, "bob@d.example", 0, NULL, &count, &err) ==
              XA_INVALID_ARGUMENT);
-    T_ASSERT(xa_role_list(db, "bob@d.example", &items, NULL, &err) ==
+    T_ASSERT(xa_role_list(db, "bob@d.example", 0, &items, NULL, &err) ==
              XA_INVALID_ARGUMENT);
-    T_ASSERT(xa_role_list(db, NULL, &items, &count, &err) == XA_INVALID_ARGUMENT);
+    T_ASSERT(xa_role_list(db, NULL, 0, &items, &count, &err) == XA_INVALID_ARGUMENT);
 
     xa_close(db);
     return 0;
@@ -729,7 +729,7 @@ static int case_assignments(void) {
                                 &err) == XA_OK);
     T_ASSERT(xa_role_assign(db, "admin@d.example", "bob@d.example", "member", 161,
                             &err) == XA_OK);
-    T_ASSERT(xa_account_get(db, "admin@d.example", "bob@d.example", &info,
+    T_ASSERT(xa_account_get(db, "admin@d.example", "bob@d.example", 0, &info,
                             &err) == XA_OK);
     T_ASSERT(info.active == 0);
     T_ASSERT(info.role_count == 2);
