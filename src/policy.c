@@ -4,9 +4,12 @@
 
 #include "internal.h"
 #include "policy.h"
+#include "policy_cache.h"
 #include "sqlite/xa_sqlite.h"
+#include "sync.h"
 
 struct xa_policy {
+    xa_refcount refs;
     int active;
     int admin;
     int federation_enabled;
@@ -84,6 +87,7 @@ xa_status xa__policy_compile(xa_db *db, const char *bare_jid, xa_policy **out, x
         xa__seterr(err, XA_NO_MEMORY, "out of memory");
         return XA_NO_MEMORY;
     }
+    xa_ref_init(&policy->refs, 1);
     policy->active = active ? 1 : 0;
     policy->admin = admin ? 1 : 0;
 
@@ -132,8 +136,13 @@ fail:
     return status;
 }
 
+void xa__policy_retain(xa_policy *policy) {
+    if (policy != NULL) (void)xa_ref_inc(&policy->refs);
+}
+
 void xa_policy_free(xa_policy *policy) {
     if (policy == NULL) return;
+    if (xa_ref_dec(&policy->refs) != 0) return;
     free(policy->ceilings);
     xa__store_policy_grants_free(policy->grants, policy->grant_count);
     xa__store_policy_overlays_free(policy->overlays, policy->overlay_count);
@@ -151,21 +160,7 @@ xa_status xa_policy_open(xa_db *db, const char *bare_jid, xa_policy **out, xa_er
     }
 
     xa__db_lock(db);
-    status = xa__tx_begin_read(db, err);
-    if (status != XA_OK) {
-        xa__db_unlock(db);
-        return status;
-    }
-    status = xa__policy_compile(db, bare_jid, out, err);
-    if (status != XA_OK) {
-        xa__tx_rollback(db);
-    } else {
-        status = xa__tx_commit(db, err);
-        if (status != XA_OK) {
-            xa_policy_free(*out);
-            *out = NULL;
-        }
-    }
+    status = xa__cache_policy_open(db, bare_jid, out, err);
     xa__db_unlock(db);
     return status;
 }

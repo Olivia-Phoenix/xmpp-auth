@@ -52,6 +52,7 @@ add_library(xmpp_auth STATIC
     src/scram.c
     src/token.c
     src/policy.c
+    src/policy_cache.c
     src/authz.c
     src/domains.c
     src/settings.c
@@ -152,4 +153,20 @@ if(XA_BUILD_TESTS)
         target_link_libraries(test_sanctions PRIVATE Threads::Threads)
     endif()
     add_test(NAME xa_sanctions COMMAND test_sanctions)
+
+    add_executable(xa_process_helper tests/helpers/xa_process_helper.c)
+    target_link_libraries(xa_process_helper PRIVATE xmpp_auth)
+
+    add_executable(test_cache_freshness tests/test_cache_freshness.c tests/test_util.c)
+    target_link_libraries(test_cache_freshness PRIVATE xmpp_auth xa_sqlite3)
+    target_include_directories(test_cache_freshness PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_compile_definitions(test_cache_freshness PRIVATE
+        XA_HELPER_PATH="$<TARGET_FILE:xa_process_helper>")
+    add_dependencies(test_cache_freshness xa_process_helper)
+    if(NOT WIN32)
+        target_link_libraries(test_cache_freshness PRIVATE Threads::Threads)
+    endif()
+    add_test(NAME xa_cache_freshness COMMAND test_cache_freshness)
 endif()

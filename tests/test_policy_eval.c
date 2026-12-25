@@ -6,6 +6,10 @@
 #include "xmpp_auth.h"
 #include "xmpp_auth_sqlite.h"
 
+/* Fixture SQL mutations bypass the API, so they bump policy_version the way
+ * every contract mutation does; otherwise the per-handle cache serves the
+ * snapshot compiled for the unchanged version. */
+
 #define DOMAIN_D \
     "INSERT INTO domains(name,is_default,created_at) " \
     "VALUES('d.example',1,1);"
@@ -133,7 +137,8 @@ static int case_gates(void) {
     p = NULL;
 
     xa_fx_exec(path,
-        "UPDATE settings SET value='true' WHERE key='federation.enabled';");
+        "UPDATE settings SET value='true' WHERE key='federation.enabled';"
+        "UPDATE policy_version SET version = version + 1 WHERE id = 1;");
 
     T_ASSERT(xa_policy_open(db, "dana@d.example", &p, &err) == XA_OK);
     T_ASSERT(xa_policy_can(p, "msg.federate", NULL, 10) == 1);
@@ -179,7 +184,8 @@ static int case_admin_bits(void) {
 
     xa_fx_exec(path,
         "INSERT OR REPLACE INTO settings(key,value) "
-        "VALUES('ceiling.msg_per_min','15');");
+        "VALUES('ceiling.msg_per_min','15');"
+        "UPDATE policy_version SET version = version + 1 WHERE id = 1;");
 
     T_ASSERT(xa_policy_open(db, "root@d.example", &p, &err) == XA_OK);
     T_ASSERT(xa_policy_limit(p, "limit.msg_per_min", 100) == 15);
@@ -379,7 +385,8 @@ static int case_limits(void) {
 
     xa_fx_exec(path,
         "INSERT OR REPLACE INTO settings(key,value) "
-        "VALUES('ceiling.msg_per_min','15');");
+        "VALUES('ceiling.msg_per_min','15');"
+        "UPDATE policy_version SET version = version + 1 WHERE id = 1;");
 
     T_ASSERT(xa_policy_open(db, "both@d.example", &p, &err) == XA_OK);
     T_ASSERT(xa_policy_limit(p, "limit.msg_per_min", 100) == 15);
@@ -393,7 +400,8 @@ static int case_limits(void) {
 
     xa_fx_exec(path,
         "INSERT OR REPLACE INTO settings(key,value) "
-        "VALUES('ceiling.msg_per_min','25');");
+        "VALUES('ceiling.msg_per_min','25');"
+        "UPDATE policy_version SET version = version + 1 WHERE id = 1;");
 
     T_ASSERT(xa_policy_open(db, "both@d.example", &p, &err) == XA_OK);
     T_ASSERT(xa_policy_limit(p, "limit.msg_per_min", 100) == 20);
@@ -405,7 +413,8 @@ static int case_limits(void) {
         "INSERT INTO overlays(id,account_id,sanction_id,room_allowlist_active) "
         "VALUES(1,2,NULL,0);"
         "INSERT INTO overlay_entries(overlay_id,kind,grant_name,value,room_jid) VALUES"
-        "(1,'limit','limit.msg_per_min',5,'');");
+        "(1,'limit','limit.msg_per_min',5,'');"
+        "UPDATE policy_version SET version = version + 1 WHERE id = 1;");
 
     T_ASSERT(xa_policy_open(db, "both@d.example", &p, &err) == XA_OK);
     T_ASSERT(xa_policy_limit(p, "limit.msg_per_min", 100) == 5);
@@ -418,7 +427,8 @@ static int case_limits(void) {
         "INSERT INTO overlays(id,account_id,sanction_id,room_allowlist_active) "
         "VALUES(2,2,1,0);"
         "INSERT INTO overlay_entries(overlay_id,kind,grant_name,value,room_jid) VALUES"
-        "(2,'limit','limit.msg_per_min',3,'');");
+        "(2,'limit','limit.msg_per_min',3,'');"
+        "UPDATE policy_version SET version = version + 1 WHERE id = 1;");
 
     T_ASSERT(xa_policy_open(db, "both@d.example", &p, &err) == XA_OK);
     T_ASSERT(xa_policy_limit(p, "limit.msg_per_min", 100) == 3);

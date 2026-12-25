@@ -50,6 +50,7 @@ typedef struct {
     size_t room_count;
 } xa__store_overlay;
 
+xa_status xa__store_policy_version(xa_db *db, int64_t *out, xa_error *err);
 xa_status xa__store_policy_account(xa_db *db, const char *bare_jid,
     int *found, int64_t *account_id, int *active, int *admin, xa_error *err);
 xa_status xa__store_policy_setting_bool(xa_db *db, const char *key,

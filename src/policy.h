@@ -4,8 +4,12 @@
 #include "xmpp_auth.h"
 
 /* Compiles a policy snapshot inside the caller's open transaction. Takes no
- * lock and never begins, commits or rolls back. */
+ * lock and never begins, commits or rolls back. Returns a snapshot holding
+ * one caller reference. */
 xa_status xa__policy_compile(xa_db *db, const char *bare_jid, xa_policy **out, xa_error *err);
+
+/* Adds one reference to an immutable snapshot. */
+void xa__policy_retain(xa_policy *policy);
 
 /* Internal helpers over a compiled snapshot. */
 int xa__policy_is_admin(const xa_policy *policy);

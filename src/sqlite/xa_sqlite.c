@@ -2,6 +2,7 @@
 
 #include "../db_internal.h"
 #include "../internal.h"
+#include "../policy_cache.h"
 #include "sqlite3.h"
 #include "xa_sqlite.h"
 
@@ -225,12 +226,42 @@ fail:
 
 void xa_close(xa_db *db) {
     if (db == NULL) return;
+    xa__cache_clear(db);
     if (db->conn != NULL) {
         (void)sqlite3_close(db->conn);
         db->conn = NULL;
     }
     xa_mutex_destroy(&db->mu);
     free(db);
+}
+
+xa_status xa__store_policy_version(xa_db *db, int64_t *out, xa_error *err) {
+    sqlite3_stmt *st = NULL;
+    int rc;
+
+    if (out != NULL) *out = 0;
+    if (db == NULL || db->conn == NULL || out == NULL) {
+        xa__seterr(err, XA_INVALID_ARGUMENT, "invalid policy version request");
+        return XA_INVALID_ARGUMENT;
+    }
+    rc = sqlite3_prepare_v2(db->conn,
+        "SELECT version FROM policy_version WHERE id = 1", -1, &st, NULL);
+    if (rc != SQLITE_OK)
+        return xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+    rc = sqlite3_step(st);
+    if (rc == SQLITE_ROW) {
+        *out = (int64_t)sqlite3_column_int64(st, 0);
+    } else if (rc == SQLITE_DONE) {
+        sqlite3_finalize(st);
+        xa__seterr(err, XA_UNAVAILABLE, "policy_version row is missing");
+        return XA_UNAVAILABLE;
+    } else {
+        xa_status status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        sqlite3_finalize(st);
+        return status;
+    }
+    sqlite3_finalize(st);
+    return XA_OK;
 }
 
 xa_status xa__tx_begin(xa_db *db, xa_error *err) {
