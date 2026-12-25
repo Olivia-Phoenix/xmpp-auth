@@ -51,7 +51,9 @@ add_library(xmpp_auth STATIC
     src/random.c
     src/scram.c
     src/token.c
-    src/sqlite/xa_sqlite.c)
+    src/policy.c
+    src/sqlite/xa_sqlite.c
+    src/sqlite/xa_sqlite_policy.c)
 target_include_directories(xmpp_auth PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:include>)
@@ -90,4 +92,14 @@ if(XA_BUILD_TESTS)
         ${CMAKE_CURRENT_SOURCE_DIR}/tests
         ${CMAKE_CURRENT_SOURCE_DIR}/src)
     add_test(NAME xa_crypto COMMAND test_crypto)
+
+    add_executable(test_policy_eval tests/test_policy_eval.c tests/test_util.c tests/fixture.c)
+    target_link_libraries(test_policy_eval PRIVATE xmpp_auth xa_sqlite3)
+    target_include_directories(test_policy_eval PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    if(NOT WIN32)
+        target_link_libraries(test_policy_eval PRIVATE Threads::Threads)
+    endif()
+    add_test(NAME xa_policy_eval COMMAND test_policy_eval)
 endif()

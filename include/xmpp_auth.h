@@ -82,6 +82,15 @@ typedef struct {
 size_t xa_setting_count(void);
 const xa_setting_info *xa_setting_at(size_t index);
 
+typedef struct xa_db xa_db;
+typedef struct xa_policy xa_policy;
+
+xa_status xa_policy_open(xa_db *db, const char *bare_jid, xa_policy **out, xa_error *err);
+void xa_policy_free(xa_policy *policy);
+int xa_policy_active(const xa_policy *policy);
+int xa_policy_can(const xa_policy *policy, const char *grant, const char *room_jid_or_null, int64_t now_ms);
+int64_t xa_policy_limit(const xa_policy *policy, const char *limit_grant, int64_t now_ms);
+
 #ifdef __cplusplus
 }
 #endif

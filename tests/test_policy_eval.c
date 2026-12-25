@@ -1,0 +1,577 @@
+#include <stdio.h>
+#include <string.h>
+
+#include "fixture.h"
+#include "test_util.h"
+#include "xmpp_auth.h"
+#include "xmpp_auth_sqlite.h"
+
+#define DOMAIN_D \
+    "INSERT INTO domains(name,is_default,created_at) " \
+    "VALUES('d.example',1,1);"
+
+#define ROOM_BASE \
+    DOMAIN_D \
+    "INSERT INTO roles(id,name,builtin) VALUES(2,'guest',0);" \
+    "INSERT INTO role_grants(role_id,grant_name,scope_role_id,value) VALUES" \
+    "(2,'room.join',0,NULL),(2,'room.send',0,NULL),(2,'msg.send',0,NULL)," \
+    "(2,'room.create',0,NULL);" \
+    "INSERT INTO accounts(id,domain,localpart,jid,state,admin,created_at) VALUES" \
+    "(1,'d.example','dana','dana@d.example','active',0,1);" \
+    "INSERT INTO account_roles(account_id,role_id,assigned_at,assigned_by) VALUES" \
+    "(1,2,1,'fixture');"
+
+static int fresh_db(const char *name, char *path, size_t cap, xa_db **db) {
+    xa_test_path(name, path, cap);
+    return xa_test_open(name, db);
+}
+
+static int case_unknown_and_no_roles(void) {
+    char path[512];
+    xa_db *db = NULL;
+    xa_policy *p = NULL;
+    xa_error err;
+    xa_status st;
+
+    T_ASSERT(fresh_db("policy_eval_unknown", path, sizeof path, &db) == XA_OK);
+    xa_fx_exec(path, DOMAIN_D);
+
+    xa_error_clear(&err);
+    st = xa_policy_open(db, "nobody@d.example", &p, &err);
+    T_ASSERT(st == XA_NOT_FOUND);
+    T_ASSERT(p == NULL);
+    T_ASSERT(err.code == XA_NOT_FOUND);
+    T_ASSERT(err.detail[0] != '\0');
+
+    xa_fx_exec(path,
+        "INSERT INTO accounts(id,domain,localpart,jid,state,admin,created_at) "
+        "VALUES(1,'d.example','dana','dana@d.example','active',0,1);");
+    T_ASSERT(xa_fx_int(path, "SELECT COUNT(*) FROM accounts") == 1);
+
+    xa_error_clear(&err);
+    st = xa_policy_open(db, "dana@d.example", &p, &err);
+    T_ASSERT(st == XA_OK);
+    T_ASSERT(err.code == XA_OK);
+    T_ASSERT(p != NULL);
+    T_ASSERT(xa_policy_active(p) == 1);
+    for (size_t i = 0; i < xa_grant_count(); i++) {
+        const xa_grant_info *g = xa_grant_at(i);
+        T_ASSERT(g != NULL);
+        T_ASSERT(xa_policy_can(p, g->name, NULL, 100) == 0);
+        T_ASSERT(xa_policy_limit(p, g->name, 100) == 0);
+    }
+
+    xa_policy_free(p);
+    xa_close(db);
+    return 0;
+}
+
+static int case_union(void) {
+    char path[512];
+    xa_db *db = NULL;
+    xa_policy *p = NULL;
+    xa_error err;
+
+    T_ASSERT(fresh_db("policy_eval_union", path, sizeof path, &db) == XA_OK);
+    xa_fx_exec(path,
+        DOMAIN_D
+        "UPDATE settings SET value='true' WHERE key='federation.enabled';"
+        "INSERT INTO roles(id,name,builtin) VALUES(2,'role_a',0),(3,'role_b',0);"
+        "INSERT INTO role_grants(role_id,grant_name,scope_role_id,value) VALUES"
+        "(2,'msg.send',0,NULL),(3,'msg.federate',0,NULL);"
+        "INSERT INTO accounts(id,domain,localpart,jid,state,admin,created_at) VALUES"
+        "(1,'d.example','both','both@d.example','active',0,1),"
+        "(2,'d.example','onlya','onlya@d.example','active',0,1);"
+        "INSERT INTO account_roles(account_id,role_id,assigned_at,assigned_by) VALUES"
+        "(1,2,1,'fixture'),(1,3,1,'fixture'),(2,2,1,'fixture');");
+
+    T_ASSERT(xa_policy_open(db, "both@d.example", &p, &err) == XA_OK);
+    T_ASSERT(xa_policy_can(p, "msg.send", NULL, 10) == 1);
+    T_ASSERT(xa_policy_can(p, "msg.federate", NULL, 10) == 1);
+    T_ASSERT(xa_policy_can(p, "msg.roster", NULL, 10) == 0);
+    T_ASSERT(xa_policy_can(p, "no.such.grant", NULL, 10) == 0);
+    T_ASSERT(xa_policy_can(p, NULL, NULL, 10) == 0);
+    xa_policy_free(p);
+    p = NULL;
+
+    T_ASSERT(xa_policy_open(db, "onlya@d.example", &p, &err) == XA_OK);
+    T_ASSERT(xa_policy_can(p, "msg.send", NULL, 10) == 1);
+    T_ASSERT(xa_policy_can(p, "msg.federate", NULL, 10) == 0);
+    xa_policy_free(p);
+    xa_close(db);
+    return 0;
+}
+
+static int case_gates(void) {
+    char path[512];
+    xa_db *db = NULL;
+    xa_policy *p = NULL;
+    xa_error err;
+
+    T_ASSERT(fresh_db("policy_eval_gates", path, sizeof path, &db) == XA_OK);
+    xa_fx_exec(path,
+        DOMAIN_D
+        "INSERT INTO roles(id,name,builtin) VALUES(2,'fed',0),(3,'sender',0);"
+        "INSERT INTO role_grants(role_id,grant_name,scope_role_id,value) VALUES"
+        "(2,'msg.federate',0,NULL),(3,'msg.send',0,NULL);"
+        "INSERT INTO accounts(id,domain,localpart,jid,state,admin,created_at) VALUES"
+        "(1,'d.example','dana','dana@d.example','active',0,1),"
+        "(2,'d.example','root','root@d.example','active',1,1);"
+        "INSERT INTO account_roles(account_id,role_id,assigned_at,assigned_by) VALUES"
+        "(1,2,1,'fixture'),(1,3,1,'fixture');");
+
+    T_ASSERT(xa_policy_open(db, "dana@d.example", &p, &err) == XA_OK);
+    T_ASSERT(xa_policy_can(p, "msg.federate", NULL, 10) == 0);
+    T_ASSERT(xa_policy_can(p, "msg.send", NULL, 10) == 1);
+    xa_policy_free(p);
+    p = NULL;
+
+    T_ASSERT(xa_policy_open(db, "root@d.example", &p, &err) == XA_OK);
+    T_ASSERT(xa_policy_can(p, "msg.federate", NULL, 10) == 0);
+    T_ASSERT(xa_policy_can(p, "msg.send", NULL, 10) == 1);
+    xa_policy_free(p);
+    p = NULL;
+
+    xa_fx_exec(path,
+        "UPDATE settings SET value='true' WHERE key='federation.enabled';");
+
+    T_ASSERT(xa_policy_open(db, "dana@d.example", &p, &err) == XA_OK);
+    T_ASSERT(xa_policy_can(p, "msg.federate", NULL, 10) == 1);
+    xa_policy_free(p);
+    p = NULL;
+
+    T_ASSERT(xa_policy_open(db, "root@d.example", &p, &err) == XA_OK);
+    T_ASSERT(xa_policy_can(p, "msg.federate", NULL, 10) == 1);
+    xa_policy_free(p);
+    xa_close(db);
+    return 0;
+}
+
+static int case_admin_bits(void) {
+    char path[512];
+    xa_db *db = NULL;
+    xa_policy *p = NULL;
+    xa_error err;
+
+    T_ASSERT(fresh_db("policy_eval_admin", path, sizeof path, &db) == XA_OK);
+    xa_fx_exec(path,
+        DOMAIN_D
+        "INSERT INTO accounts(id,domain,localpart,jid,state,admin,created_at) VALUES"
+        "(1,'d.example','root','root@d.example','active',1,1);"
+        "INSERT INTO overlays(id,account_id,sanction_id,room_allowlist_active) "
+        "VALUES(1,1,NULL,1);"
+        "INSERT INTO overlay_entries(overlay_id,kind,grant_name,value,room_jid) VALUES"
+        "(1,'deny','msg.send',0,''),"
+        "(1,'deny','role.manage',0,''),"
+        "(1,'limit','limit.msg_per_min',1,'');");
+
+    T_ASSERT(xa_policy_open(db, "root@d.example", &p, &err) == XA_OK);
+    T_ASSERT(xa_policy_active(p) == 1);
+    T_ASSERT(xa_policy_can(p, "role.manage", NULL, 100) == 1);
+    T_ASSERT(xa_policy_can(p, "msg.send", NULL, 100) == 1);
+    T_ASSERT(xa_policy_can(p, "room.join", NULL, 100) == 1);
+    T_ASSERT(xa_policy_can(p, "room.join", "any@room.example", 100) == 1);
+    T_ASSERT(xa_policy_can(p, "msg.federate", NULL, 100) == 0);
+    T_ASSERT(xa_policy_limit(p, "limit.msg_per_min", 100) == XA_LIMIT_UNLIMITED);
+    T_ASSERT(xa_policy_limit(p, "msg.send", 100) == 0);
+    xa_policy_free(p);
+    p = NULL;
+
+    xa_fx_exec(path,
+        "INSERT OR REPLACE INTO settings(key,value) "
+        "VALUES('ceiling.msg_per_min','15');");
+
+    T_ASSERT(xa_policy_open(db, "root@d.example", &p, &err) == XA_OK);
+    T_ASSERT(xa_policy_limit(p, "limit.msg_per_min", 100) == 15);
+    T_ASSERT(xa_policy_can(p, "limit.msg_per_min", NULL, 100) == 1);
+    xa_policy_free(p);
+    xa_close(db);
+    return 0;
+}
+
+static int case_overlays(void) {
+    char path[512];
+    xa_db *db = NULL;
+    xa_policy *p = NULL;
+    xa_error err;
+
+    T_ASSERT(fresh_db("policy_eval_overlays", path, sizeof path, &db) == XA_OK);
+    xa_fx_exec(path,
+        DOMAIN_D
+        "INSERT INTO roles(id,name,builtin) VALUES(2,'guest',0);"
+        "INSERT INTO role_grants(role_id,grant_name,scope_role_id,value) VALUES"
+        "(2,'msg.send',0,NULL),(2,'room.join',0,NULL),(2,'room.send',0,NULL),"
+        "(2,'limit.msg_per_min',0,10);"
+        "INSERT INTO accounts(id,domain,localpart,jid,state,admin,created_at) VALUES"
+        "(1,'d.example','dana','dana@d.example','active',0,1);"
+        "INSERT INTO account_roles(account_id,role_id,assigned_at,assigned_by) VALUES"
+        "(1,2,1,'fixture');"
+        "INSERT INTO overlays(id,account_id,sanction_id,room_allowlist_active) VALUES"
+        "(1,1,NULL,0);"
+        "INSERT INTO overlay_entries(overlay_id,kind,grant_name,value,room_jid) VALUES"
+        "(1,'deny','msg.send',0,''),"
+        "(1,'limit','limit.msg_per_min',2,'');"
+        "INSERT INTO sanctions(id,account_id,issued_by,reason,created_at,expires_at,lifted_at,lifted_by) VALUES"
+        "(1,1,'admin','expiring',100,1000,NULL,NULL),"
+        "(2,1,'admin','lifted',100,9999999,500,'admin');"
+        "INSERT INTO overlays(id,account_id,sanction_id,room_allowlist_active) VALUES"
+        "(2,1,1,1),"
+        "(3,1,2,1);"
+        "INSERT INTO overlay_entries(overlay_id,kind,grant_name,value,room_jid) VALUES"
+        "(2,'deny','room.join',0,''),"
+        "(2,'limit','limit.msg_per_min',1,''),"
+        "(2,'room','',0,'lobby@chat.example'),"
+        "(3,'deny','room.send',0,''),"
+        "(3,'limit','limit.msg_per_min',0,'');");
+
+    T_ASSERT(xa_policy_open(db, "dana@d.example", &p, &err) == XA_OK);
+
+    /* now = expires_at - 1: sanction 1 active, lifted sanction 2 ignored. */
+    T_ASSERT(xa_policy_can(p, "msg.send", NULL, 999) == 0);
+    T_ASSERT(xa_policy_can(p, "room.join", "lobby@chat.example", 999) == 0);
+    T_ASSERT(xa_policy_can(p, "room.send", "lobby@chat.example", 999) == 1);
+    T_ASSERT(xa_policy_can(p, "room.send", "other@chat.example", 999) == 0);
+    T_ASSERT(xa_policy_can(p, "room.send", NULL, 999) == 0);
+    T_ASSERT(xa_policy_limit(p, "limit.msg_per_min", 999) == 1);
+
+    /* now = expires_at on the same snapshot, nothing written in between. */
+    T_ASSERT(xa_policy_can(p, "msg.send", NULL, 1000) == 0);
+    T_ASSERT(xa_policy_can(p, "room.join", "lobby@chat.example", 1000) == 1);
+    T_ASSERT(xa_policy_can(p, "room.join", NULL, 1000) == 1);
+    T_ASSERT(xa_policy_can(p, "room.send", "lobby@chat.example", 1000) == 1);
+    T_ASSERT(xa_policy_can(p, "room.send", "other@chat.example", 1000) == 1);
+    T_ASSERT(xa_policy_can(p, "room.send", NULL, 1000) == 1);
+    T_ASSERT(xa_policy_limit(p, "limit.msg_per_min", 1000) == 2);
+
+    xa_policy_free(p);
+    xa_close(db);
+    return 0;
+}
+
+static int case_room_allowlist(void) {
+    char path[512];
+    xa_db *db = NULL;
+    xa_policy *p = NULL;
+    xa_error err;
+
+    T_ASSERT(fresh_db("policy_eval_rooms_one", path, sizeof path, &db) == XA_OK);
+    xa_fx_exec(path,
+        ROOM_BASE
+        "INSERT INTO overlays(id,account_id,sanction_id,room_allowlist_active) VALUES"
+        "(1,1,NULL,1);"
+        "INSERT INTO overlay_entries(overlay_id,kind,grant_name,value,room_jid) VALUES"
+        "(1,'room','',0,'lobby@d.example');");
+
+    T_ASSERT(xa_policy_open(db, "dana@d.example", &p, &err) == XA_OK);
+    T_ASSERT(xa_policy_can(p, "room.join", "lobby@d.example", 100) == 1);
+    T_ASSERT(xa_policy_can(p, "room.send", "lobby@d.example", 100) == 1);
+    T_ASSERT(xa_policy_can(p, "room.join", "other@d.example", 100) == 0);
+    T_ASSERT(xa_policy_can(p, "room.send", "other@d.example", 100) == 0);
+    T_ASSERT(xa_policy_can(p, "room.join", NULL, 100) == 0);
+    T_ASSERT(xa_policy_can(p, "room.send", NULL, 100) == 0);
+    T_ASSERT(xa_policy_can(p, "msg.send", NULL, 100) == 1);
+    T_ASSERT(xa_policy_can(p, "msg.send", "other@d.example", 100) == 1);
+    T_ASSERT(xa_policy_can(p, "room.create", NULL, 100) == 1);
+    xa_policy_free(p);
+    xa_close(db);
+    return 0;
+}
+
+static int case_room_allowlist_empty(void) {
+    char path[512];
+    xa_db *db = NULL;
+    xa_policy *p = NULL;
+    xa_error err;
+
+    T_ASSERT(fresh_db("policy_eval_rooms_empty", path, sizeof path, &db) == XA_OK);
+    xa_fx_exec(path,
+        ROOM_BASE
+        "INSERT INTO overlays(id,account_id,sanction_id,room_allowlist_active) VALUES"
+        "(1,1,NULL,1);");
+
+    T_ASSERT(xa_policy_open(db, "dana@d.example", &p, &err) == XA_OK);
+    T_ASSERT(xa_policy_can(p, "room.join", "lobby@d.example", 100) == 0);
+    T_ASSERT(xa_policy_can(p, "room.send", "lobby@d.example", 100) == 0);
+    T_ASSERT(xa_policy_can(p, "room.join", NULL, 100) == 0);
+    T_ASSERT(xa_policy_can(p, "msg.send", NULL, 100) == 1);
+    T_ASSERT(xa_policy_can(p, "room.create", NULL, 100) == 1);
+    xa_policy_free(p);
+    xa_close(db);
+    return 0;
+}
+
+static int case_room_allowlist_intersect(void) {
+    char path[512];
+    xa_db *db = NULL;
+    xa_policy *p = NULL;
+    xa_error err;
+
+    T_ASSERT(fresh_db("policy_eval_rooms_intersect", path, sizeof path, &db) == XA_OK);
+    xa_fx_exec(path,
+        ROOM_BASE
+        "INSERT INTO overlays(id,account_id,sanction_id,room_allowlist_active) VALUES"
+        "(1,1,NULL,1);"
+        "INSERT INTO overlay_entries(overlay_id,kind,grant_name,value,room_jid) VALUES"
+        "(1,'room','',0,'lobby@d.example'),"
+        "(1,'room','',0,'hall@d.example');"
+        "INSERT INTO sanctions(id,account_id,issued_by,reason,created_at,expires_at) "
+        "VALUES(1,1,'admin','active',1,5000);"
+        "INSERT INTO overlays(id,account_id,sanction_id,room_allowlist_active) VALUES"
+        "(2,1,1,1);"
+        "INSERT INTO overlay_entries(overlay_id,kind,grant_name,value,room_jid) VALUES"
+        "(2,'room','',0,'lobby@d.example'),"
+        "(2,'room','',0,'garden@d.example');");
+
+    T_ASSERT(xa_policy_open(db, "dana@d.example", &p, &err) == XA_OK);
+    T_ASSERT(xa_policy_can(p, "room.join", "lobby@d.example", 1000) == 1);
+    T_ASSERT(xa_policy_can(p, "room.send", "lobby@d.example", 1000) == 1);
+    T_ASSERT(xa_policy_can(p, "room.join", "hall@d.example", 1000) == 0);
+    T_ASSERT(xa_policy_can(p, "room.send", "hall@d.example", 1000) == 0);
+    T_ASSERT(xa_policy_can(p, "room.join", "garden@d.example", 1000) == 0);
+    T_ASSERT(xa_policy_can(p, "room.send", "garden@d.example", 1000) == 0);
+    T_ASSERT(xa_policy_can(p, "room.join", NULL, 1000) == 0);
+    T_ASSERT(xa_policy_can(p, "msg.send", NULL, 1000) == 1);
+    T_ASSERT(xa_policy_can(p, "msg.send", "hall@d.example", 1000) == 1);
+    xa_policy_free(p);
+    xa_close(db);
+    return 0;
+}
+
+static int case_limits(void) {
+    char path[512];
+    xa_db *db = NULL;
+    xa_policy *p = NULL;
+    xa_error err;
+
+    T_ASSERT(fresh_db("policy_eval_limits", path, sizeof path, &db) == XA_OK);
+    xa_fx_exec(path,
+        DOMAIN_D
+        "INSERT INTO roles(id,name,builtin) VALUES"
+        "(2,'r10',0),(3,'r20',0),(4,'plain',0);"
+        "INSERT INTO role_grants(role_id,grant_name,scope_role_id,value) VALUES"
+        "(2,'limit.msg_per_min',0,10),"
+        "(3,'limit.msg_per_min',0,20),"
+        "(4,'msg.send',0,NULL);"
+        "INSERT INTO accounts(id,domain,localpart,jid,state,admin,created_at) VALUES"
+        "(1,'d.example','plain','plain@d.example','active',0,1),"
+        "(2,'d.example','both','both@d.example','active',0,1),"
+        "(3,'d.example','roleadmin','roleadmin@d.example','active',0,1);"
+        "INSERT INTO account_roles(account_id,role_id,assigned_at,assigned_by) VALUES"
+        "(1,4,1,'fixture'),(2,2,1,'fixture'),(2,3,1,'fixture'),(3,1,1,'fixture');");
+
+    T_ASSERT(xa_policy_open(db, "plain@d.example", &p, &err) == XA_OK);
+    T_ASSERT(xa_policy_limit(p, "limit.msg_per_min", 100) == 0);
+    T_ASSERT(xa_policy_can(p, "msg.send", NULL, 100) == 1);
+    xa_policy_free(p);
+    p = NULL;
+
+    T_ASSERT(xa_policy_open(db, "both@d.example", &p, &err) == XA_OK);
+    T_ASSERT(xa_policy_limit(p, "limit.msg_per_min", 100) == 20);
+    T_ASSERT(xa_policy_limit(p, "msg.send", 100) == 0);
+    T_ASSERT(xa_policy_can(p, "limit.msg_per_min", NULL, 100) == 1);
+    xa_policy_free(p);
+    p = NULL;
+
+    T_ASSERT(xa_policy_open(db, "roleadmin@d.example", &p, &err) == XA_OK);
+    T_ASSERT(xa_policy_limit(p, "limit.msg_per_min", 100) == XA_LIMIT_UNLIMITED);
+    xa_policy_free(p);
+    p = NULL;
+
+    xa_fx_exec(path,
+        "INSERT OR REPLACE INTO settings(key,value) "
+        "VALUES('ceiling.msg_per_min','15');");
+
+    T_ASSERT(xa_policy_open(db, "both@d.example", &p, &err) == XA_OK);
+    T_ASSERT(xa_policy_limit(p, "limit.msg_per_min", 100) == 15);
+    xa_policy_free(p);
+    p = NULL;
+
+    T_ASSERT(xa_policy_open(db, "roleadmin@d.example", &p, &err) == XA_OK);
+    T_ASSERT(xa_policy_limit(p, "limit.msg_per_min", 100) == 15);
+    xa_policy_free(p);
+    p = NULL;
+
+    xa_fx_exec(path,
+        "INSERT OR REPLACE INTO settings(key,value) "
+        "VALUES('ceiling.msg_per_min','25');");
+
+    T_ASSERT(xa_policy_open(db, "both@d.example", &p, &err) == XA_OK);
+    T_ASSERT(xa_policy_limit(p, "limit.msg_per_min", 100) == 20);
+    xa_policy_free(p);
+    p = NULL;
+
+    xa_fx_exec(path,
+        "DELETE FROM settings WHERE key='ceiling.msg_per_min';"
+        "INSERT INTO overlays(id,account_id,sanction_id,room_allowlist_active) "
+        "VALUES(1,2,NULL,0);"
+        "INSERT INTO overlay_entries(overlay_id,kind,grant_name,value,room_jid) VALUES"
+        "(1,'limit','limit.msg_per_min',5,'');");
+
+    T_ASSERT(xa_policy_open(db, "both@d.example", &p, &err) == XA_OK);
+    T_ASSERT(xa_policy_limit(p, "limit.msg_per_min", 100) == 5);
+    xa_policy_free(p);
+    p = NULL;
+
+    xa_fx_exec(path,
+        "INSERT INTO sanctions(id,account_id,issued_by,reason,created_at,expires_at) "
+        "VALUES(1,2,'admin','cap',1,100000);"
+        "INSERT INTO overlays(id,account_id,sanction_id,room_allowlist_active) "
+        "VALUES(2,2,1,0);"
+        "INSERT INTO overlay_entries(overlay_id,kind,grant_name,value,room_jid) VALUES"
+        "(2,'limit','limit.msg_per_min',3,'');");
+
+    T_ASSERT(xa_policy_open(db, "both@d.example", &p, &err) == XA_OK);
+    T_ASSERT(xa_policy_limit(p, "limit.msg_per_min", 100) == 3);
+    xa_policy_free(p);
+    xa_close(db);
+    return 0;
+}
+
+static int case_disabled(void) {
+    char path[512];
+    xa_db *db = NULL;
+    xa_policy *p = NULL;
+    xa_error err;
+
+    T_ASSERT(fresh_db("policy_eval_disabled", path, sizeof path, &db) == XA_OK);
+    xa_fx_exec(path,
+        DOMAIN_D
+        "INSERT INTO roles(id,name,builtin) VALUES(2,'guest',0);"
+        "INSERT INTO role_grants(role_id,grant_name,scope_role_id,value) VALUES"
+        "(2,'msg.send',0,NULL),(2,'limit.msg_per_min',0,10);"
+        "INSERT INTO accounts(id,domain,localpart,jid,state,admin,created_at,disabled_at) VALUES"
+        "(1,'d.example','dana','dana@d.example','disabled',1,1,50);"
+        "INSERT INTO account_roles(account_id,role_id,assigned_at,assigned_by) VALUES"
+        "(1,2,1,'fixture');");
+
+    T_ASSERT(xa_policy_open(db, "dana@d.example", &p, &err) == XA_OK);
+    T_ASSERT(p != NULL);
+    T_ASSERT(xa_policy_active(p) == 0);
+    for (size_t i = 0; i < xa_grant_count(); i++) {
+        const xa_grant_info *g = xa_grant_at(i);
+        T_ASSERT(g != NULL);
+        T_ASSERT(xa_policy_can(p, g->name, NULL, 100) == 0);
+        T_ASSERT(xa_policy_limit(p, g->name, 100) == 0);
+    }
+    xa_policy_free(p);
+    xa_close(db);
+    return 0;
+}
+
+static int case_worked_example(void) {
+    char path[512];
+    xa_db *db = NULL;
+    xa_policy *p = NULL;
+    xa_error err;
+
+    T_ASSERT(fresh_db("policy_eval_worked", path, sizeof path, &db) == XA_OK);
+    xa_fx_exec(path,
+        DOMAIN_D
+        "INSERT INTO roles(id,name,builtin) VALUES(2,'guest',0);"
+        "INSERT INTO role_grants(role_id,grant_name,scope_role_id,value) VALUES"
+        "(2,'room.join',0,NULL),(2,'room.send',0,NULL),(2,'limit.msg_per_min',0,10);"
+        "INSERT INTO accounts(id,domain,localpart,jid,state,admin,created_at) VALUES"
+        "(1,'d.example','dana','dana@d.example','active',0,1);"
+        "INSERT INTO account_roles(account_id,role_id,assigned_at,assigned_by) VALUES"
+        "(1,2,1,'fixture');"
+        "INSERT INTO sanctions(id,account_id,issued_by,reason,created_at,expires_at) "
+        "VALUES(1,1,'admin','spam',100,5000);"
+        "INSERT INTO overlays(id,account_id,sanction_id,room_allowlist_active) "
+        "VALUES(1,1,1,1);"
+        "INSERT INTO overlay_entries(overlay_id,kind,grant_name,value,room_jid) VALUES"
+        "(1,'deny','msg.send',0,''),"
+        "(1,'deny','msg.federate',0,''),"
+        "(1,'deny','room.create',0,''),"
+        "(1,'limit','limit.msg_per_min',2,''),"
+        "(1,'room','',0,'lobby@chat.example');");
+
+    T_ASSERT(xa_policy_open(db, "dana@d.example", &p, &err) == XA_OK);
+    T_ASSERT(xa_policy_can(p, "msg.send", NULL, 1000) == 0);
+    T_ASSERT(xa_policy_can(p, "msg.federate", NULL, 1000) == 0);
+    T_ASSERT(xa_policy_can(p, "room.create", NULL, 1000) == 0);
+    T_ASSERT(xa_policy_can(p, "room.join", "lobby@chat.example", 1000) == 1);
+    T_ASSERT(xa_policy_can(p, "room.send", "lobby@chat.example", 1000) == 1);
+    T_ASSERT(xa_policy_can(p, "room.join", "other@chat.example", 1000) == 0);
+    T_ASSERT(xa_policy_can(p, "room.send", "other@chat.example", 1000) == 0);
+    T_ASSERT(xa_policy_can(p, "room.join", NULL, 1000) == 0);
+    T_ASSERT(xa_policy_limit(p, "limit.msg_per_min", 1000) == 2);
+
+    T_ASSERT(xa_policy_limit(p, "limit.msg_per_min", 5000) == 10);
+    T_ASSERT(xa_policy_can(p, "room.join", "lobby@chat.example", 5000) == 1);
+    T_ASSERT(xa_policy_can(p, "room.join", "other@chat.example", 5000) == 1);
+    T_ASSERT(xa_policy_can(p, "room.join", NULL, 5000) == 1);
+    T_ASSERT(xa_policy_can(p, "room.send", "other@chat.example", 5000) == 1);
+    T_ASSERT(xa_policy_can(p, "room.send", NULL, 5000) == 1);
+    T_ASSERT(xa_policy_can(p, "msg.send", NULL, 5000) == 0);
+    T_ASSERT(xa_policy_can(p, "msg.federate", NULL, 5000) == 0);
+    T_ASSERT(xa_policy_can(p, "room.create", NULL, 5000) == 0);
+
+    xa_policy_free(p);
+    xa_close(db);
+    return 0;
+}
+
+static int case_null_policy(void) {
+    char path[512];
+    xa_db *db = NULL;
+    xa_policy *p = NULL;
+    xa_error err;
+
+    T_ASSERT(xa_policy_active(NULL) == 0);
+    T_ASSERT(xa_policy_can(NULL, "msg.send", NULL, 0) == 0);
+    T_ASSERT(xa_policy_can(NULL, NULL, NULL, 0) == 0);
+    T_ASSERT(xa_policy_limit(NULL, "limit.msg_per_min", 0) == 0);
+    xa_policy_free(NULL);
+
+    T_ASSERT(fresh_db("policy_eval_args", path, sizeof path, &db) == XA_OK);
+    xa_fx_exec(path,
+        DOMAIN_D
+        "INSERT INTO roles(id,name,builtin) VALUES(2,'guest',0);"
+        "INSERT INTO role_grants(role_id,grant_name,scope_role_id,value) VALUES"
+        "(2,'msg.send',0,NULL),(2,'limit.msg_per_min',0,10);"
+        "INSERT INTO accounts(id,domain,localpart,jid,state,admin,created_at) VALUES"
+        "(1,'d.example','dana','dana@d.example','active',0,1);"
+        "INSERT INTO account_roles(account_id,role_id,assigned_at,assigned_by) VALUES"
+        "(1,2,1,'fixture');");
+
+    T_ASSERT(xa_policy_open(db, "dana@d.example", &p, &err) == XA_OK);
+    T_ASSERT(xa_policy_can(p, NULL, NULL, 0) == 0);
+    T_ASSERT(xa_policy_can(p, "no.such.grant", NULL, 0) == 0);
+    T_ASSERT(xa_policy_limit(p, NULL, 0) == 0);
+    T_ASSERT(xa_policy_limit(p, "msg.send", 0) == 0);
+    T_ASSERT(xa_policy_limit(p, "no.such.grant", 0) == 0);
+    T_ASSERT(xa_policy_can(p, "msg.send", NULL, 0) == 1);
+    T_ASSERT(xa_policy_limit(p, "limit.msg_per_min", 0) == 10);
+    xa_policy_free(p);
+    p = NULL;
+
+    p = (xa_policy *)(void *)&err;
+    T_ASSERT(xa_policy_open(NULL, "dana@d.example", &p, &err) == XA_INVALID_ARGUMENT);
+    T_ASSERT(p == NULL);
+    T_ASSERT(err.code == XA_INVALID_ARGUMENT);
+    T_ASSERT(xa_policy_open(db, NULL, &p, &err) == XA_INVALID_ARGUMENT);
+    T_ASSERT(p == NULL);
+    T_ASSERT(xa_policy_open(db, "", &p, &err) == XA_INVALID_ARGUMENT);
+    T_ASSERT(xa_policy_open(db, "dana@d.example", NULL, &err) == XA_INVALID_ARGUMENT);
+    T_ASSERT(xa_policy_open(db, "missing@d.example", &p, NULL) == XA_NOT_FOUND);
+    T_ASSERT(p == NULL);
+
+    xa_close(db);
+    return 0;
+}
+
+int main(void) {
+    T_ASSERT(case_unknown_and_no_roles() == 0);
+    T_ASSERT(case_union() == 0);
+    T_ASSERT(case_gates() == 0);
+    T_ASSERT(case_admin_bits() == 0);
+    T_ASSERT(case_overlays() == 0);
+    T_ASSERT(case_room_allowlist() == 0);
+    T_ASSERT(case_room_allowlist_empty() == 0);
+    T_ASSERT(case_room_allowlist_intersect() == 0);
+    T_ASSERT(case_limits() == 0);
+    T_ASSERT(case_disabled() == 0);
+    T_ASSERT(case_worked_example() == 0);
+    T_ASSERT(case_null_policy() == 0);
+    return 0;
+}
