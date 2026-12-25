@@ -326,6 +326,7 @@ int xa_policy_can(const xa_policy *policy, const char *grant,
         return xa_policy_limit(policy, grant, now_ms) > 0 ? 1 : 0;
     if (!gate_open(policy, grant)) return 0;
     if (policy->admin) return 1;
+    if (info->kind == XA_GRANT_SCOPED) return 0;
     if (!baseline_has(policy, grant)) return 0;
 
     for (size_t i = 0; i < policy->overlay_count; i++) {

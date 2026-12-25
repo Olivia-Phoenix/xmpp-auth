@@ -427,7 +427,7 @@ static xa_status role_assignment_change(xa_db *db, const char *actor,
     xa__db_lock(db);
     status = xa__tx_begin(db, err);
     if (status != XA_OK) goto done;
-    status = xa__actor_require(db, actor, now_ms, 0, "role.assign",
+    status = xa__actor_require(db, actor, now_ms, 0, NULL,
                                &actor_pol, err);
     if (status != XA_OK) goto rollback;
     (void)xa__jid_canonical(actor, actor_jid, sizeof actor_jid, NULL, 0, NULL, 0,

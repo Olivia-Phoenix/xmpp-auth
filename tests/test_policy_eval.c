@@ -690,6 +690,52 @@ static int case_invalid_ceiling_setting(void) {
     return 0;
 }
 
+static int case_scoped_grants(void) {
+    char path[512];
+    xa_db *db = NULL;
+    xa_policy *p = NULL;
+    xa_error err;
+
+    T_ASSERT(fresh_db("policy_eval_scoped", path, sizeof path, &db) == XA_OK);
+    xa_fx_exec(path,
+        DOMAIN_D
+        "INSERT INTO roles(id,name,builtin) VALUES"
+        "(2,'guest',0),(3,'member',0),(4,'delegator',0);"
+        "INSERT INTO role_grants(role_id,grant_name,scope_role_id,value) VALUES"
+        "(4,'role.assign',2,NULL),(4,'invite.create',2,NULL);"
+        "INSERT INTO accounts(id,domain,localpart,jid,state,admin,created_at) VALUES"
+        "(1,'d.example','dana','dana@d.example','active',0,1),"
+        "(2,'d.example','bob','bob@d.example','active',0,1),"
+        "(3,'d.example','root','root@d.example','active',1,1);"
+        "INSERT INTO account_roles(account_id,role_id,assigned_at,assigned_by) VALUES"
+        "(1,4,1,'fixture');"
+        "UPDATE policy_version SET version = version + 1 WHERE id = 1;");
+
+    T_ASSERT(xa_policy_open(db, "dana@d.example", &p, &err) == XA_OK);
+    T_ASSERT(xa_policy_can(p, "role.assign", NULL, 100) == 0);
+    T_ASSERT(xa_policy_can(p, "invite.create", NULL, 100) == 0);
+    T_ASSERT(xa_policy_can(p, "msg.send", NULL, 100) == 0);
+    xa_policy_free(p);
+    p = NULL;
+
+    T_ASSERT(xa_policy_open(db, "root@d.example", &p, &err) == XA_OK);
+    T_ASSERT(xa_policy_can(p, "role.assign", NULL, 100) == 1);
+    T_ASSERT(xa_policy_can(p, "invite.create", NULL, 100) == 1);
+    xa_policy_free(p);
+    p = NULL;
+
+    /* Scoped role assignment still works after dropping the coarse check. */
+    xa_error_clear(&err);
+    T_ASSERT(xa_role_assign(db, "dana@d.example", "bob@d.example", "guest", 200,
+                            &err) == XA_OK);
+    xa_error_clear(&err);
+    T_ASSERT(xa_role_assign(db, "dana@d.example", "bob@d.example", "member", 210,
+                            &err) == XA_PERMISSION);
+    T_ASSERT(err.code == XA_PERMISSION);
+    xa_close(db);
+    return 0;
+}
+
 int main(void) {
     T_ASSERT(case_unknown_and_no_roles() == 0);
     T_ASSERT(case_union() == 0);
@@ -706,5 +752,6 @@ int main(void) {
     T_ASSERT(case_canonical_jid() == 0);
     T_ASSERT(case_admin_ignores_sanction() == 0);
     T_ASSERT(case_invalid_ceiling_setting() == 0);
+    T_ASSERT(case_scoped_grants() == 0);
     return 0;
 }
