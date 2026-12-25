@@ -234,6 +234,18 @@ static int case_external_check(void) {
     static const xa_cert_identity by_cn_mixed = {
         NULL, "D.EXAMPLE", "alice-laptop"
     };
+    static const xa_cert_identity idn_jid = {
+        "alice@xn--bcher-kva.example", "xn--bcher-kva.example", NULL
+    };
+    static const xa_cert_identity idn_cn = {
+        NULL, "B\xC3\x9C" "CHER.EXAMPLE", "alice-idn"
+    };
+    static const xa_cert_identity idn_cn_alabel = {
+        NULL, "xn--bcher-kva.example", "alice-idn"
+    };
+    static const xa_cert_identity idn_cn_wrong = {
+        NULL, "other.example", "alice-idn"
+    };
 
     T_ASSERT(setup_store("auth_helpers_external", path, sizeof path, &db) == 0);
     xa_error_clear(&err);
@@ -242,6 +254,18 @@ static int case_external_check(void) {
              XA_OK);
     T_ASSERT(xa_account_bind_cert(db, "admin@d.example", "off@d.example",
                                   "off-cn", "d.example", 1101, &err) == XA_OK);
+    xa_error_clear(&err);
+    T_ASSERT(xa_domain_add(db, "admin@d.example", "B\xC3\x9C" "cher.Example",
+                           1102, &err) == XA_OK);
+    xa_error_clear(&err);
+    T_ASSERT(xa_account_create(db, "admin@d.example",
+                               "alice@xn--bcher-kva.example", NULL, "pencil",
+                               1103, &err) == XA_OK);
+    xa_error_clear(&err);
+    T_ASSERT(xa_account_bind_cert(db, "admin@d.example",
+                                  "alice@b\xC3\xBC" "cher.example",
+                                  "alice-idn", "XN--BCHER-KVA.EXAMPLE", 1104,
+                                  &err) == XA_OK);
 
     /* XmppAddr match and explicit CN binding match. */
     T_ASSERT(external_case(db, "alice@d.example", &by_jid, 1, "jid") == 0);
@@ -254,6 +278,17 @@ static int case_external_check(void) {
                            "cn mixed-case domain") == 0);
     T_ASSERT(external_case(db, "alice@D.Example", &by_jid, 1,
                            "mixed-case authzid") == 0);
+
+    /* A-label/U-label equivalence for IDN account, authzid and binding. */
+    T_ASSERT(external_case(db, "alice@b\xC3\xBC" "cher.example", &idn_jid,
+                           1, "idn jid u-label authzid") == 0);
+    T_ASSERT(external_case(db, "alice@xn--bcher-kva.example", &idn_cn, 1,
+                           "idn cn u-label identity") == 0);
+    T_ASSERT(external_case(db, "alice@b\xC3\xBC" "cher.example",
+                           &idn_cn_alabel, 1,
+                           "idn cn a-label identity") == 0);
+    T_ASSERT(external_case(db, "alice@b\xC3\xBC" "cher.example",
+                           &idn_cn_wrong, 0, "idn wrong domain") == 0);
 
     /* XmppAddr takes strict precedence: a mismatched JID denies even when the
      * CN matches an explicit binding, and a matching JID does not help another

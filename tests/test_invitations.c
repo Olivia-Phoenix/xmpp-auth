@@ -696,8 +696,8 @@ static int case_concurrent_redeem(void) {
         redeem_job job1, job2;
         int64_t now = 6000 + (int64_t)round * 100;
 
-        snprintf(lp1, sizeof lp1, "racerA%d", round);
-        snprintf(lp2, sizeof lp2, "racerB%d", round);
+        snprintf(lp1, sizeof lp1, "racera%d", round);
+        snprintf(lp2, sizeof lp2, "racerb%d", round);
         xa_error_clear(&err);
         T_ASSERT(xa_invitation_issue(db, "admin@d.example", "guest",
                                      "b.example", 0, 5000 + round * 100, token,

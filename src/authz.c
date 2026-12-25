@@ -6,48 +6,37 @@
 #include "random.h"
 #include "scram.h"
 #include "sqlite/xa_sqlite.h"
+#include "xmpp_i18n.h"
 
 static int bad_jid_char(unsigned char c) {
     return c <= 0x20 || c == 0x7f || c == '@' || c == '/';
 }
 
-static int bad_domain_char(unsigned char c) {
-    return c <= 0x20 || c == 0x7f || c == '@' || c == '/';
-}
-
-static char lower_ascii(unsigned char c) {
-    if (c >= 'A' && c <= 'Z') return (char)(c - 'A' + 'a');
-    return (char)c;
+static xa_status domain_error(xi_status st, xa_error *err) {
+    if (st == XI_ENOMEM) {
+        xa__seterr(err, XA_NO_MEMORY, "out of memory");
+        return XA_NO_MEMORY;
+    }
+    if (st == XI_ENOSPC) {
+        xa__seterr(err, XA_INVALID_ARGUMENT, "domain output buffer too small");
+    } else {
+        xa__seterr(err, XA_INVALID_ARGUMENT, "invalid domain");
+    }
+    return XA_INVALID_ARGUMENT;
 }
 
 xa_status xa__domain_canonical(const char *name, char *out, size_t cap,
                                xa_error *err) {
-    size_t len;
+    char tmp[XA_DOMAIN_BUF];
+    xi_status st;
 
     if (name == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "domain is required");
         return XA_INVALID_ARGUMENT;
     }
-    len = strlen(name);
-    if (len < 1 || len > 1023) {
-        xa__seterr(err, XA_INVALID_ARGUMENT, "invalid domain length");
-        return XA_INVALID_ARGUMENT;
-    }
-    for (size_t i = 0; i < len; i++) {
-        if (bad_domain_char((unsigned char)name[i])) {
-            xa__seterr(err, XA_INVALID_ARGUMENT, "invalid domain character");
-            return XA_INVALID_ARGUMENT;
-        }
-    }
-    if (out != NULL) {
-        if (cap < len + 1) {
-            xa__seterr(err, XA_INVALID_ARGUMENT, "domain output buffer too small");
-            return XA_INVALID_ARGUMENT;
-        }
-        for (size_t i = 0; i < len; i++)
-            out[i] = lower_ascii((unsigned char)name[i]);
-        out[len] = '\0';
-    }
+    st = xi_domain_prepare(name, out != NULL ? out : tmp,
+                           out != NULL ? cap : sizeof tmp);
+    if (st != XI_OK) return domain_error(st, err);
     return XA_OK;
 }
 
@@ -55,64 +44,57 @@ xa_status xa__jid_canonical(const char *jid, char *jid_out, size_t jid_cap,
                             char *localpart_out, size_t localpart_cap,
                             char *domain_out, size_t domain_cap,
                             xa_error *err) {
-    const char *at;
+    char jid_tmp[XA_JID_BUF];
+    char local_tmp[XA_LOCALPART_BUF];
+    char domain_tmp[XA_DOMAIN_BUF];
+    size_t jid_len;
     size_t local_len;
     size_t domain_len;
+    xi_status st;
 
     if (jid == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "JID is required");
         return XA_INVALID_ARGUMENT;
     }
-    at = strchr(jid, '@');
-    if (at == NULL || strchr(at + 1, '@') != NULL) {
-        xa__seterr(err, XA_INVALID_ARGUMENT, "invalid JID");
+    st = xi_jid_prepare(jid, jid_tmp, sizeof jid_tmp, local_tmp,
+                        sizeof local_tmp, domain_tmp, sizeof domain_tmp);
+    if (st != XI_OK) {
+        if (st == XI_ENOMEM) {
+            xa__seterr(err, XA_NO_MEMORY, "out of memory");
+            return XA_NO_MEMORY;
+        }
+        xa__seterr(err, XA_INVALID_ARGUMENT,
+                   st == XI_ENOSPC ? "JID output buffer too small"
+                                   : "invalid JID");
         return XA_INVALID_ARGUMENT;
     }
-    local_len = (size_t)(at - jid);
-    domain_len = strlen(at + 1);
-    if (local_len < 1 || local_len > 1023 || domain_len < 1 || domain_len > 1023) {
-        xa__seterr(err, XA_INVALID_ARGUMENT, "invalid JID length");
+    if (!xa__localpart_valid(local_tmp)) {
+        xa__seterr(err, XA_INVALID_ARGUMENT, "invalid JID localpart");
         return XA_INVALID_ARGUMENT;
     }
-    for (size_t i = 0; i < local_len; i++) {
-        if (bad_jid_char((unsigned char)jid[i])) {
-            xa__seterr(err, XA_INVALID_ARGUMENT, "invalid JID localpart");
-            return XA_INVALID_ARGUMENT;
-        }
-    }
-    for (size_t i = 0; i < domain_len; i++) {
-        if (bad_domain_char((unsigned char)at[1 + i])) {
-            xa__seterr(err, XA_INVALID_ARGUMENT, "invalid JID domain");
-            return XA_INVALID_ARGUMENT;
-        }
-    }
+    local_len = strlen(local_tmp);
+    domain_len = strlen(domain_tmp);
+    jid_len = strlen(jid_tmp);
     if (localpart_out != NULL) {
         if (localpart_cap < local_len + 1) {
             xa__seterr(err, XA_INVALID_ARGUMENT, "localpart buffer too small");
             return XA_INVALID_ARGUMENT;
         }
-        memcpy(localpart_out, jid, local_len);
-        localpart_out[local_len] = '\0';
+        memcpy(localpart_out, local_tmp, local_len + 1);
     }
     if (domain_out != NULL) {
         if (domain_cap < domain_len + 1) {
             xa__seterr(err, XA_INVALID_ARGUMENT, "domain buffer too small");
             return XA_INVALID_ARGUMENT;
         }
-        for (size_t i = 0; i < domain_len; i++)
-            domain_out[i] = lower_ascii((unsigned char)at[1 + i]);
-        domain_out[domain_len] = '\0';
+        memcpy(domain_out, domain_tmp, domain_len + 1);
     }
     if (jid_out != NULL) {
-        if (jid_cap < local_len + 1 + domain_len + 1) {
+        if (jid_cap < jid_len + 1) {
             xa__seterr(err, XA_INVALID_ARGUMENT, "JID buffer too small");
             return XA_INVALID_ARGUMENT;
         }
-        memcpy(jid_out, jid, local_len);
-        jid_out[local_len] = '@';
-        for (size_t i = 0; i < domain_len; i++)
-            jid_out[local_len + 1 + i] = lower_ascii((unsigned char)at[1 + i]);
-        jid_out[local_len + 1 + domain_len] = '\0';
+        memcpy(jid_out, jid_tmp, jid_len + 1);
     }
     return XA_OK;
 }
@@ -120,7 +102,7 @@ xa_status xa__jid_canonical(const char *jid, char *jid_out, size_t jid_cap,
 int xa__localpart_valid(const char *localpart) {
     size_t len;
 
-    if (localpart == NULL) return 0;
+    if (localpart == NULL || !xi_localpart_valid(localpart)) return 0;
     len = strlen(localpart);
     if (len < 1 || len > 1023) return 0;
     for (size_t i = 0; i < len; i++) {

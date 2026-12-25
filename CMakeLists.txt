@@ -9,6 +9,11 @@ option(XA_WARNINGS "Enable compiler warnings" ON)
 option(XA_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(XA_BUILD_TESTS "Build the test suite" ON)
 
+set(XMPP_I18N_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../xmpp-i18n"
+    CACHE PATH "Path to the xmpp-i18n source tree")
+set(XI_BUILD_TESTS OFF)
+add_subdirectory("${XMPP_I18N_DIR}" "${CMAKE_BINARY_DIR}/xmpp-i18n")
+
 function(xa_enable_warnings target)
     if(XA_WARNINGS)
         if(MSVC)
@@ -81,7 +86,7 @@ target_include_directories(xmpp_auth PUBLIC
     $<INSTALL_INTERFACE:include>)
 target_include_directories(xmpp_auth PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(xmpp_auth PRIVATE xa_sqlite3)
+target_link_libraries(xmpp_auth PRIVATE xa_sqlite3 xmpp_i18n)
 if(NOT WIN32)
     target_link_libraries(xmpp_auth PRIVATE Threads::Threads)
 endif()
@@ -205,6 +210,16 @@ if(XA_BUILD_TESTS)
     endif()
     add_test(NAME xa_auth_helpers COMMAND test_auth_helpers)
 
+    add_executable(test_canonicalize tests/test_canonicalize.c tests/test_util.c tests/fixture.c)
+    target_link_libraries(test_canonicalize PRIVATE xmpp_auth xa_sqlite3)
+    target_include_directories(test_canonicalize PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    if(NOT WIN32)
+        target_link_libraries(test_canonicalize PRIVATE Threads::Threads)
+    endif()
+    add_test(NAME xa_canonicalize COMMAND test_canonicalize)
+
     add_executable(test_audit tests/test_audit.c tests/test_util.c tests/fixture.c)
     target_link_libraries(test_audit PRIVATE xmpp_auth xa_sqlite3)
     target_include_directories(test_audit PRIVATE
@@ -230,7 +245,7 @@ if(XA_BUILD_TESTS)
         test_catalogue test_store_open test_crypto test_policy_eval
         test_domains_settings test_accounts test_roles test_sanctions
         xa_process_helper test_cache_freshness test_invitations
-        test_auth_helpers test_audit test_audit_sweep)
+        test_auth_helpers test_canonicalize test_audit test_audit_sweep)
         xa_enable_warnings(${xa_test_target})
     endforeach()
 endif()

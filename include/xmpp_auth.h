@@ -69,12 +69,17 @@ typedef struct {
  * the now_ms passed to that call, including on read paths.
  *
  * JIDs: bare JIDs passed to account, role and policy entry points are
- * canonicalized before lookup (domain lower-cased, localpart preserved);
- * malformed JIDs yield an error. Exception: the certificate and bind checks
- * (xa_auth_external_check, xa_auth_bind_check) treat a malformed JID as a
- * non-match (allowed = 0, XA_OK), while xa_auth_scram_lookup rejects a
- * malformed localpart with XA_INVALID_ARGUMENT. Localparts and passwords are
- * expected to be PRECIS-prepared by the caller.
+ * canonicalized before lookup with PRECIS UsernameCaseMapped + RFC 7622
+ * localpart exclusions and IDNA2008/UTS #46 nontransitional domain
+ * preparation; domains are stored as canonical U-labels and A-label inputs
+ * compare equal to their U-label form. Malformed JIDs yield an error.
+ * Exception: the certificate and bind checks (xa_auth_external_check,
+ * xa_auth_bind_check) treat a malformed JID as a non-match (allowed = 0,
+ * XA_OK), while xa_auth_scram_lookup rejects a malformed localpart with
+ * XA_INVALID_ARGUMENT. Localpart-only inputs (prepared_localpart) are
+ * expected to be prepared with xi_localpart_prepare and passwords with
+ * xi_opaque_prepare; canonical localparts without spaces, controls, '@' or
+ * '/' are accepted.
  *
  * Snapshots: xa_policy_open returns an immutable, reference-counted snapshot
  * reflecting every mutation committed before the open; it is lock-free to

@@ -2,25 +2,15 @@
 
 Tracked work deliberately left out of the current implementation.
 
-## IDNA / PRECIS domain canonicalization helper library
+## IDNA / PRECIS domain canonicalization helper library — resolved
 
-Current domain canonicalization in `src/authz.c` (`xa__domain_canonical` and the
-domain half of `xa__jid_canonical`) lowercases ASCII `A-Z` only and rejects
-control characters, spaces, `@` and `/`. It does not handle non-ASCII case
-folding, Unicode normalization, IDNA2008/UTS-46 mapping, A-label/U-label
-equivalence (`xn--`) or bidi/context rules. Non-ASCII domain labels are
-therefore left byte-exact and lookups fail closed on mismatch.
+The shared helper now lives in `../xmpp-i18n` (C11, vendored utf8proc
+2.12.0 + generated Unicode 18.0.0 PRECIS/UTS #46 tables). `xmpp-auth`
+delegates `xa__domain_canonical`, `xa__jid_canonical` and
+`xa__localpart_valid` to it.
 
-We need a small standalone helper library for XMPP JID/domain canonicalization
-that covers:
-
-- IDNA2008/UTS-46 domain processing: NFC normalization, case folding, label
-  validation, A-label/U-label equivalence, bidi/context rules and length limits.
-- PRECIS preparation where the spec requires it (for example localpart
-  UsernameCaseMapped and other string preparation), kept separate from domain
-  processing.
-- A stable C API used by domain registration, JID canonicalization and lookup,
-  invitation/domain validation, and certificate-binding normalization.
-
-Until that helper exists, non-ASCII domain case variants remain unsupported
-and must be treated as distinct byte strings; failures stay deny-by-default.
+Stored identity keys are canonical U-labels (`domains.name`,
+`accounts.domain`/`jid`, `cert_bindings.domain`, `invitations.domain`).
+A-label (`xn--`) and U-label inputs compare equal. Existing valid lowercase
+ASCII rows are unchanged; any existing non-ASCII or `xn--` rows must be
+canonicalized by the operator (with collision checking) before upgrading.
