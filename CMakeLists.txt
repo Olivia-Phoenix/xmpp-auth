@@ -63,7 +63,9 @@ add_library(xmpp_auth STATIC
     src/sqlite/xa_sqlite_policy.c
     src/sqlite/xa_sqlite_admin.c
     src/sqlite/xa_sqlite_roles.c
-    src/sqlite/xa_sqlite_overlays.c)
+    src/sqlite/xa_sqlite_overlays.c
+    src/sqlite/xa_sqlite_invitations.c
+    src/invitations.c)
 target_include_directories(xmpp_auth PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:include>)
@@ -169,4 +171,15 @@ if(XA_BUILD_TESTS)
         target_link_libraries(test_cache_freshness PRIVATE Threads::Threads)
     endif()
     add_test(NAME xa_cache_freshness COMMAND test_cache_freshness)
+
+    add_executable(test_invitations
+        tests/test_invitations.c tests/test_util.c tests/fixture.c)
+    target_link_libraries(test_invitations PRIVATE xmpp_auth xa_sqlite3)
+    target_include_directories(test_invitations PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    if(NOT WIN32)
+        target_link_libraries(test_invitations PRIVATE Threads::Threads)
+    endif()
+    add_test(NAME xa_invitations COMMAND test_invitations)
 endif()

@@ -187,6 +187,51 @@ void xa_overlay_free(xa_overlay *overlay);
 void xa_sanction_free(xa_sanction *sanction);
 void xa_sanction_list_free(xa_sanction *items, size_t count);
 
+typedef struct {
+    int64_t id;
+    int activation;
+    char *role;            /* NULL for activation tokens */
+    char *domain;
+    char *account_jid;     /* NULL for invitations */
+    char *issued_by;
+    int64_t created_at;
+    int64_t expires_at;
+    char *state;           /* pending, redeemed, revoked or expired */
+    char *redeemed_account; /* NULL unless redeemed */
+    int64_t redeemed_at;   /* 0 unless redeemed */
+} xa_invitation;
+
+void xa_invitation_free(xa_invitation *invitation);
+void xa_invitation_list_free(xa_invitation *items, size_t count);
+
+xa_status xa_invitation_issue(xa_db *db, const char *actor, const char *role,
+                              const char *domain, int64_t ttl_seconds,
+                              int64_t now_ms, char token_out[XA_TOKEN_BUF],
+                              xa_error *err);
+xa_status xa_invitation_revoke(xa_db *db, const char *actor,
+                               int64_t invitation_id, int64_t now_ms,
+                               xa_error *err);
+xa_status xa_invitation_list(xa_db *db, const char *actor,
+                             const char *domain_or_null,
+                             const char *role_or_null, int pending_only,
+                             int64_t now_ms, xa_invitation **out, size_t *count,
+                             xa_error *err);
+xa_status xa_activation_issue(xa_db *db, const char *actor,
+                              const char *account_jid, int64_t ttl_seconds,
+                              int64_t now_ms, char token_out[XA_TOKEN_BUF],
+                              xa_error *err);
+xa_status xa_invitation_redeem(xa_db *db, const char *token,
+                               const char *prepared_localpart,
+                               const char *prepared_password, int64_t now_ms,
+                               xa_error *err);
+xa_status xa_activation_redeem(xa_db *db, const char *token,
+                               const char *prepared_password, int64_t now_ms,
+                               xa_error *err);
+xa_status xa_register(xa_db *db, const char *prepared_localpart,
+                      const char *domain_or_null,
+                      const char *prepared_password, int64_t now_ms,
+                      xa_error *err);
+
 xa_status xa_bootstrap(xa_db *db, const char *jid, const char *prepared_password,
                        int64_t now_ms, xa_error *err);
 

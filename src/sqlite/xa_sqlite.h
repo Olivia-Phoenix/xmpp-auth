@@ -193,4 +193,58 @@ xa_status xa__store_cert_binding_delete(xa_db *db, int64_t account_id,
                                         const char *cn, const char *domain,
                                         int *deleted, xa_error *err);
 
+/* Invitation store port (xa_sqlite_invitations.c). Callers hold the enclosing
+ * transaction; these functions never lock and never begin, commit or roll
+ * back. */
+typedef struct {
+    int64_t id;
+    int activation;
+    int64_t role_id;             /* 0 = NULL */
+    char *role_name;             /* NULL = none */
+    char *domain;
+    int64_t account_id;          /* 0 = NULL */
+    char *account_jid;           /* NULL = none */
+    int account_active;          /* 1 when bound account is active */
+    char *issued_by;
+    int64_t created_at;
+    int64_t expires_at;
+    int64_t redeemed_at;         /* 0 = NULL */
+    int64_t redeemed_account_id; /* 0 = NULL */
+    int64_t revoked_at;          /* 0 = NULL */
+    char *revoked_by;            /* NULL = none */
+} xa__store_invitation;
+
+void xa__store_invitation_free(xa__store_invitation *row);
+xa_status xa__store_invitation_insert(xa_db *db, int activation,
+                                      const uint8_t hash[32], int64_t role_id,
+                                      const char *role_name,
+                                      const char *domain, int64_t account_id,
+                                      const char *issued_by,
+                                      int64_t created_at, int64_t expires_at,
+                                      xa_error *err);
+xa_status xa__store_invitation_get_by_id(xa_db *db, int64_t id,
+                                         xa__store_invitation *out, int *found,
+                                         xa_error *err);
+xa_status xa__store_invitation_get_by_token(xa_db *db, int activation,
+                                            const uint8_t hash[32],
+                                            xa__store_invitation *out,
+                                            int *found, xa_error *err);
+xa_status xa__store_invitation_mark_redeemed(xa_db *db, int64_t id,
+                                             int64_t account_id,
+                                             int64_t redeemed_at,
+                                             xa_error *err);
+xa_status xa__store_invitation_mark_revoked(xa_db *db, int64_t id,
+                                            int64_t revoked_at,
+                                            const char *revoked_by,
+                                            xa_error *err);
+xa_status xa__store_activation_revoke_pending(xa_db *db, int64_t account_id,
+                                              int64_t now_ms,
+                                              const char *revoked_by,
+                                              xa_error *err);
+xa_status xa__store_invitation_list(xa_db *db, const char *domain_or_null,
+                                    const char *role_or_null, int pending_only,
+                                    const char *issued_by_or_null,
+                                    int64_t now_ms, xa_invitation **out,
+                                    size_t *count, xa_error *err);
+
 #endif
