@@ -140,6 +140,53 @@ typedef struct {
 void xa_role_free(xa_role *role);
 void xa_role_list_free(xa_role *items, size_t count);
 
+typedef struct {
+    const char *grant;
+    int64_t value;
+} xa_limit_cap;
+
+typedef struct {
+    const char *const *deny_grants;
+    size_t deny_count;
+    const xa_limit_cap *limits;
+    size_t limit_count;
+    int has_room_allowlist;
+    const char *const *rooms;
+    size_t room_count;
+} xa_overlay_input;
+
+typedef struct {
+    char *grant;
+    int64_t value;
+} xa_owned_limit_cap;
+
+typedef struct {
+    char **deny_grants;
+    size_t deny_count;
+    xa_owned_limit_cap *limits;
+    size_t limit_count;
+    int has_room_allowlist;
+    char **rooms;
+    size_t room_count;
+} xa_overlay;
+
+typedef struct {
+    int64_t id;
+    char *account_jid;
+    char *issued_by;
+    char *reason;
+    int64_t created_at;
+    int64_t expires_at;
+    int lifted;
+    char *lifted_by;
+    int64_t lifted_at;
+    xa_overlay overlay;
+} xa_sanction;
+
+void xa_overlay_free(xa_overlay *overlay);
+void xa_sanction_free(xa_sanction *sanction);
+void xa_sanction_list_free(xa_sanction *items, size_t count);
+
 xa_status xa_bootstrap(xa_db *db, const char *jid, const char *prepared_password,
                        int64_t now_ms, xa_error *err);
 
@@ -205,6 +252,25 @@ xa_status xa_role_assign(xa_db *db, const char *actor, const char *account_jid,
                          const char *role, int64_t now_ms, xa_error *err);
 xa_status xa_role_unassign(xa_db *db, const char *actor, const char *account_jid,
                            const char *role, int64_t now_ms, xa_error *err);
+
+xa_status xa_restriction_set(xa_db *db, const char *actor,
+                             const char *account_jid,
+                             const xa_overlay_input *overlay_or_null,
+                             int64_t now_ms, xa_error *err);
+xa_status xa_restriction_get(xa_db *db, const char *actor,
+                             const char *account_jid, int *present,
+                             xa_overlay *out, xa_error *err);
+xa_status xa_sanction_issue(xa_db *db, const char *actor,
+                            const char *account_jid,
+                            const xa_overlay_input *overlay, const char *reason,
+                            int64_t expires_at, int64_t now_ms,
+                            int64_t *id_out, xa_error *err);
+xa_status xa_sanction_lift(xa_db *db, const char *actor, int64_t sanction_id,
+                           int64_t now_ms, xa_error *err);
+xa_status xa_sanction_list(xa_db *db, const char *actor,
+                           const char *account_jid_or_null, int all,
+                           int64_t now_ms, xa_sanction **out, size_t *count,
+                           xa_error *err);
 
 #ifdef __cplusplus
 }

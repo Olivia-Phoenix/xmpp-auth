@@ -149,6 +149,35 @@ xa_status xa__store_role_unassign_row(xa_db *db, int64_t account_id,
 xa_status xa__store_other_active_admin_exists(xa_db *db, int64_t account_id,
                                               int *exists, xa_error *err);
 
+/* Overlay and sanction store port (xa_sqlite_overlays.c). Callers hold the
+ * enclosing transaction; these functions never lock and never begin, commit
+ * or roll back. */
+xa_status xa__store_overlay_find_standing(xa_db *db, int64_t account_id,
+                                          int *found, int64_t *overlay_id,
+                                          xa_error *err);
+xa_status xa__store_overlay_delete_standing(xa_db *db, int64_t account_id,
+                                            xa_error *err);
+xa_status xa__store_overlay_insert(xa_db *db, int64_t account_id,
+                                   int64_t sanction_id_or_zero,
+                                   const xa_overlay_input *in,
+                                   int64_t *overlay_id_out, xa_error *err);
+xa_status xa__store_overlay_load(xa_db *db, int64_t overlay_id, xa_overlay *out,
+                                 int *found, xa_error *err);
+xa_status xa__store_sanction_insert(xa_db *db, int64_t account_id,
+                                    const char *issued_by, const char *reason,
+                                    int64_t created_at, int64_t expires_at,
+                                    int64_t *id_out, xa_error *err);
+xa_status xa__store_sanction_get(xa_db *db, int64_t sanction_id, int *found,
+                                 int64_t *account_id, char **account_jid,
+                                 int *lifted, xa_error *err);
+xa_status xa__store_sanction_mark_lifted(xa_db *db, int64_t sanction_id,
+                                         int64_t lifted_at,
+                                         const char *lifted_by, xa_error *err);
+xa_status xa__store_sanction_list(xa_db *db, int64_t account_id_or_zero,
+                                  int all, int64_t now_ms,
+                                  xa_sanction **out, size_t *count,
+                                  xa_error *err);
+
 xa_status xa__store_scram_replace(xa_db *db, int64_t account_id,
                                   const xa_scram_verifier *rows, size_t count,
                                   xa_error *err);

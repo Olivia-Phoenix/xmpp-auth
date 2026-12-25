@@ -57,10 +57,12 @@ add_library(xmpp_auth STATIC
     src/settings.c
     src/accounts.c
     src/roles.c
+    src/overlays.c
     src/sqlite/xa_sqlite.c
     src/sqlite/xa_sqlite_policy.c
     src/sqlite/xa_sqlite_admin.c
-    src/sqlite/xa_sqlite_roles.c)
+    src/sqlite/xa_sqlite_roles.c
+    src/sqlite/xa_sqlite_overlays.c)
 target_include_directories(xmpp_auth PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:include>)
@@ -140,4 +142,14 @@ if(XA_BUILD_TESTS)
         target_link_libraries(test_roles PRIVATE Threads::Threads)
     endif()
     add_test(NAME xa_roles COMMAND test_roles)
+
+    add_executable(test_sanctions tests/test_sanctions.c tests/test_util.c tests/fixture.c)
+    target_link_libraries(test_sanctions PRIVATE xmpp_auth xa_sqlite3)
+    target_include_directories(test_sanctions PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    if(NOT WIN32)
+        target_link_libraries(test_sanctions PRIVATE Threads::Threads)
+    endif()
+    add_test(NAME xa_sanctions COMMAND test_sanctions)
 endif()
