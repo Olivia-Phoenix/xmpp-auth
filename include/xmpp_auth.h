@@ -34,6 +34,22 @@ typedef struct {
     char detail[XA_ERROR_DETAIL_MAX];
 } xa_error;
 
+typedef enum {
+    XA_SCRAM_SHA_1 = 1,
+    XA_SCRAM_SHA_256 = 2
+} xa_scram_mech;
+
+typedef struct {
+    xa_scram_mech mech;
+    unsigned char salt[XA_SCRAM_SALT_LEN];
+    size_t salt_len;
+    uint32_t iterations;
+    unsigned char stored_key[32];
+    size_t stored_key_len;
+    unsigned char server_key[32];
+    size_t server_key_len;
+} xa_scram_verifier;
+
 const char *xa_version(void);
 void xa_error_clear(xa_error *err);
 

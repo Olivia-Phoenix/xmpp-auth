@@ -47,6 +47,10 @@ add_library(xmpp_auth STATIC
     src/xa_util.c
     src/catalogue.c
     src/sync.c
+    src/crypto.c
+    src/random.c
+    src/scram.c
+    src/token.c
     src/sqlite/xa_sqlite.c)
 target_include_directories(xmpp_auth PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -79,4 +83,11 @@ if(XA_BUILD_TESTS)
         target_link_libraries(test_store_open PRIVATE Threads::Threads)
     endif()
     add_test(NAME xa_store_open COMMAND test_store_open)
+
+    add_executable(test_crypto tests/test_crypto.c)
+    target_link_libraries(test_crypto PRIVATE xmpp_auth)
+    target_include_directories(test_crypto PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    add_test(NAME xa_crypto COMMAND test_crypto)
 endif()
