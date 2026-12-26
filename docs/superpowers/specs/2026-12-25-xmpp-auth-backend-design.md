@@ -48,7 +48,7 @@ The backend is a **C11 library with a C API**. Every admin surface calls that AP
 - SQLite 3.55.0 vendored under `third_party/sqlite/` (no system SQLite). The auth store is its **own** database file, separate from the archive database.
 - Public headers expose no SQL and no `sqlite3.h`; callers include only `xmpp_auth.h` (and `xmpp_auth_sqlite.h` for the SQLite opener), mirroring `xmpp_persistence.h` / `xmpp_persistence_sqlite.h`.
 - The library creates no threads and does no network I/O. It is called synchronously from the server's event loop, from admin command handlers, and from CLI/web processes.
-- The library does not depend on `XmppConnection`. Password and localpart inputs are **already PRECIS-prepared** by the caller (`xm_precis_password`, `xm_precis_username` at the edge); the library never sees unprepared credentials.
+- The library does not depend on `XmppConnection`. It uses sibling `xmpp-i18n` for IDNA/UTS #46 domain processing and bare-JID canonicalization. Localpart-only and password inputs are **already PRECIS-prepared** by the caller (`xi_localpart_prepare`, `xi_opaque_prepare`); full JIDs and domains are prepared internally by `xmpp-i18n`.
 
 ## 4. Approaches considered
 
@@ -64,7 +64,7 @@ The backend is a **C11 library with a C API**. Every admin surface calls that AP
 
 ### 5.1 Accounts
 
-- An account is identified by its canonical bare JID (`localpart@domain`, PRECIS-prepared, lower-cased). **One database serves several domains** (virtual hosting): a `domains` table registers each domain, **exactly one is the designated default**, and a localpart-only call completes the JID with it. Localparts are unique per domain (the bare JID is the unique key). Domain names are stored canonical (lower-case; exact IDNA/normalization rules are the builder's). Roles, grants, settings and `registration.default_role` remain server-wide; per-domain policy is still a non-goal.
+- An account is identified by its canonical bare JID (`localpart@domain`, PRECIS-prepared localpart, canonical IDNA U-label domain). **One database serves several domains** (virtual hosting): a `domains` table registers each domain, **exactly one is the designated default**, and a localpart-only call completes the JID with it. Localparts are unique per domain (the bare JID is the unique key). Domain names are stored canonical as U-labels using `xmpp-i18n` (IDNA2008/UTS #46 nontransitional; A-label input is converted, and lookups compare A-label and U-label forms equally). Roles, grants, settings and `registration.default_role` remain server-wide; per-domain policy is still a non-goal.
 - **Domain lifecycle** is reserved to the admin bit and audited: register a domain, remove a domain (only while it has no accounts; the default must be moved first), list domains, set the default. Removing a domain **deletes its pending invitations in the same transaction**; historical invitations keep the domain name as a label. Bootstrap registers its account's domain and makes it the default if no default is designated yet.
 - State: **active** or **disabled**. Disabled means: credential lookup fails, bind fails, every authorization decision is deny. Re-enabling is an admin action. Disabling does not delete anything.
 - An account holds: zero or more **roles**, zero or one standing **restriction overlay**, zero or more **sanctions**, an **admin bit** (`0`/`1`), a set of **SCRAM credentials**, and zero or more **certificate bindings**.
@@ -276,7 +276,6 @@ The concern is a stale **allow**: a role edit, role removal, restriction, sancti
 - Final grant strings and catalogue splits; internal storage of the catalogue.
 - Schema DDL and migration files; port interface shape and how contract tests run against adapters.
 - Token encoding details (base32 variant), TTL defaults, iteration-count constant.
-- Certificate binding value normalisation for CN/domain bindings; domain-name canonicalization (IDNA/precis) at registration — needs a shared helper library (tracked in `docs/follow-ups.md`).
 - Pagination and filter shape for lists and audit queries.
 - Whether the built-in admin role is seeded by the first migration or by bootstrap; account deletion cascade details.
 - XMPP error mapping, rate algorithm and other enforcement on the server side.
