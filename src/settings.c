@@ -288,10 +288,8 @@ xa_status xa_setting_set(xa_db *db, const char *actor, const char *key,
     xa__db_lock(db);
     status = xa__tx_begin(db, err);
     if (status != XA_OK) goto done;
-    status = xa__actor_require(db, actor, now_ms, 1, NULL, &actor_pol, err);
-    if (status == XA_OK)
-        (void)xa__jid_canonical(actor, actor_jid, sizeof actor_jid, NULL, 0,
-                                NULL, 0, NULL);
+    status = xa__actor_require(db, actor, now_ms, 1, NULL, &actor_pol, actor_jid,
+                               err);
     if (status != XA_OK) goto rollback;
     info = find_setting_info(key);
     if (info == NULL) {

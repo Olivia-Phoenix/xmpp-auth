@@ -144,10 +144,9 @@ xa_status xa_invitation_issue(xa_db *db, const char *actor, const char *role,
     xa__db_lock(db);
     status = xa__tx_begin(db, err);
     if (status != XA_OK) goto done;
-    status = xa__actor_require(db, actor, now_ms, 0, NULL, &actor_pol, err);
+    status = xa__actor_require(db, actor, now_ms, 0, NULL, &actor_pol, actor_jid,
+                               err);
     if (status != XA_OK) goto rollback;
-    (void)xa__jid_canonical(actor, actor_jid, sizeof actor_jid, NULL, 0, NULL, 0,
-                            NULL);
     if (!xa__policy_is_admin(actor_pol) &&
         !xa__policy_has_scoped(actor_pol, "invite.create", role, now_ms)) {
         xa__seterr(err, XA_PERMISSION, "permission denied");
@@ -227,10 +226,9 @@ xa_status xa_invitation_revoke(xa_db *db, const char *actor,
     xa__db_lock(db);
     status = xa__tx_begin(db, err);
     if (status != XA_OK) goto done;
-    status = xa__actor_require(db, actor, now_ms, 0, NULL, &actor_pol, err);
+    status = xa__actor_require(db, actor, now_ms, 0, NULL, &actor_pol, actor_jid,
+                               err);
     if (status != XA_OK) goto rollback;
-    (void)xa__jid_canonical(actor, actor_jid, sizeof actor_jid, NULL, 0, NULL, 0,
-                            NULL);
     privileged = xa__policy_is_admin(actor_pol) ||
                  xa_policy_can(actor_pol, "invite.revoke", NULL, now_ms);
     status = xa__store_invitation_get_by_id(db, invitation_id, &row, &found,
@@ -309,10 +307,9 @@ xa_status xa_invitation_list(xa_db *db, const char *actor,
     xa__db_lock(db);
     status = xa__tx_begin_read(db, err);
     if (status != XA_OK) goto done;
-    status = xa__actor_require(db, actor, now_ms, 0, NULL, &actor_pol, err);
+    status = xa__actor_require(db, actor, now_ms, 0, NULL, &actor_pol, actor_jid,
+                               err);
     if (status != XA_OK) goto rollback;
-    (void)xa__jid_canonical(actor, actor_jid, sizeof actor_jid, NULL, 0, NULL, 0,
-                            NULL);
     if (domain_or_null != NULL) {
         status = xa__domain_canonical(domain_or_null, domain, sizeof domain, err);
         if (status != XA_OK) goto rollback;
@@ -478,10 +475,8 @@ xa_status xa_activation_issue(xa_db *db, const char *actor,
     status = xa__tx_begin(db, err);
     if (status != XA_OK) goto done;
     status = xa__actor_require(db, actor, now_ms, 0, "account.manage",
-                               &actor_pol, err);
+                               &actor_pol, actor_jid, err);
     if (status != XA_OK) goto rollback;
-    (void)xa__jid_canonical(actor, actor_jid, sizeof actor_jid, NULL, 0, NULL, 0,
-                            NULL);
     status = xa__jid_canonical(account_jid, canon, sizeof canon, NULL, 0,
                                domain, sizeof domain, err);
     if (status != XA_OK) goto rollback;

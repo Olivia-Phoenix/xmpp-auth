@@ -184,10 +184,8 @@ xa_status xa_restriction_set(xa_db *db, const char *actor,
     status = xa__tx_begin(db, err);
     if (status != XA_OK) goto done;
     status = xa__actor_require(db, actor, now_ms, 0, "restriction.manage",
-                               &actor_pol, err);
+                               &actor_pol, actor_jid, err);
     if (status != XA_OK) goto rollback;
-    (void)xa__jid_canonical(actor, actor_jid, sizeof actor_jid, NULL, 0, NULL, 0,
-                            NULL);
     status = xa__jid_canonical(account_jid, canon, sizeof canon, NULL, 0, NULL,
                                0, err);
     if (status != XA_OK) goto rollback;
@@ -255,7 +253,7 @@ xa_status xa_restriction_get(xa_db *db, const char *actor,
     status = xa__tx_begin_read(db, err);
     if (status == XA_OK) {
         status = xa__actor_require_any(db, actor, now_ms,
-                                       RESTRICTION_READ_GRANTS, NULL, err);
+                                       RESTRICTION_READ_GRANTS, NULL, NULL, err);
         if (status == XA_OK)
             status = xa__jid_canonical(account_jid, canon, sizeof canon, NULL,
                                        0, NULL, 0, err);
@@ -316,10 +314,8 @@ xa_status xa_sanction_issue(xa_db *db, const char *actor,
     status = xa__tx_begin(db, err);
     if (status != XA_OK) goto done;
     status = xa__actor_require(db, actor, now_ms, 0, "sanction.manage",
-                               &actor_pol, err);
+                               &actor_pol, actor_jid, err);
     if (status != XA_OK) goto rollback;
-    (void)xa__jid_canonical(actor, actor_jid, sizeof actor_jid, NULL, 0, NULL, 0,
-                            NULL);
     status = xa__jid_canonical(account_jid, canon, sizeof canon, NULL, 0, NULL,
                                0, err);
     if (status != XA_OK) goto rollback;
@@ -394,10 +390,8 @@ xa_status xa_sanction_lift(xa_db *db, const char *actor, int64_t sanction_id,
     status = xa__tx_begin(db, err);
     if (status != XA_OK) goto done;
     status = xa__actor_require(db, actor, now_ms, 0, "sanction.manage",
-                               &actor_pol, err);
+                               &actor_pol, actor_jid, err);
     if (status != XA_OK) goto rollback;
-    (void)xa__jid_canonical(actor, actor_jid, sizeof actor_jid, NULL, 0, NULL, 0,
-                            NULL);
     status = xa__store_sanction_get(db, sanction_id, &found, &account_id,
                                     &account_jid, &lifted, err);
     if (status != XA_OK) goto rollback;
@@ -461,7 +455,7 @@ xa_status xa_sanction_list(xa_db *db, const char *actor,
     status = xa__tx_begin_read(db, err);
     if (status == XA_OK) {
         status = xa__actor_require_any(db, actor, now_ms, SANCTION_READ_GRANTS,
-                                       NULL, err);
+                                       NULL, NULL, err);
         if (status == XA_OK && account_jid_or_null != NULL) {
             status = xa__jid_canonical(account_jid_or_null, canon, sizeof canon,
                                        NULL, 0, NULL, 0, err);

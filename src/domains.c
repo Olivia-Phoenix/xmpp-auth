@@ -77,18 +77,6 @@ xa_status xa_domain_default(xa_db *db, char *out, size_t cap, xa_error *err) {
     return status;
 }
 
-static xa_status admin_actor_canonical(xa_db *db, const char *actor,
-                                       int64_t now_ms, int admin_only,
-                                       const char *grant_or_null,
-                                       char actor_jid[XA_JID_BUF],
-                                       xa_policy **actor_pol, xa_error *err) {
-    xa_status status = xa__actor_require(db, actor, now_ms, admin_only,
-                                         grant_or_null, actor_pol, err);
-    if (status != XA_OK) return status;
-    (void)xa__jid_canonical(actor, actor_jid, XA_JID_BUF, NULL, 0, NULL, 0, NULL);
-    return XA_OK;
-}
-
 xa_status xa_domain_add(xa_db *db, const char *actor, const char *name,
                         int64_t now_ms, xa_error *err) {
     char actor_jid[XA_JID_BUF];
@@ -106,8 +94,8 @@ xa_status xa_domain_add(xa_db *db, const char *actor, const char *name,
     xa__db_lock(db);
     status = xa__tx_begin(db, err);
     if (status != XA_OK) goto done;
-    status = admin_actor_canonical(db, actor, now_ms, 1, NULL, actor_jid,
-                                   &actor_pol, err);
+    status = xa__actor_require(db, actor, now_ms, 1, NULL, &actor_pol,
+                               actor_jid, err);
     if (status != XA_OK) goto rollback;
     status = xa__domain_canonical(name, domain, sizeof domain, err);
     if (status != XA_OK) goto rollback;
@@ -157,8 +145,8 @@ xa_status xa_domain_remove(xa_db *db, const char *actor, const char *name,
     xa__db_lock(db);
     status = xa__tx_begin(db, err);
     if (status != XA_OK) goto done;
-    status = admin_actor_canonical(db, actor, now_ms, 1, NULL, actor_jid,
-                                   &actor_pol, err);
+    status = xa__actor_require(db, actor, now_ms, 1, NULL, &actor_pol,
+                               actor_jid, err);
     if (status != XA_OK) goto rollback;
     status = xa__domain_canonical(name, domain, sizeof domain, err);
     if (status != XA_OK) goto rollback;
@@ -219,8 +207,8 @@ xa_status xa_domain_set_default(xa_db *db, const char *actor, const char *name,
     xa__db_lock(db);
     status = xa__tx_begin(db, err);
     if (status != XA_OK) goto done;
-    status = admin_actor_canonical(db, actor, now_ms, 1, NULL, actor_jid,
-                                   &actor_pol, err);
+    status = xa__actor_require(db, actor, now_ms, 1, NULL, &actor_pol,
+                               actor_jid, err);
     if (status != XA_OK) goto rollback;
     status = xa__domain_canonical(name, domain, sizeof domain, err);
     if (status != XA_OK) goto rollback;

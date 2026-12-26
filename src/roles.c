@@ -139,10 +139,8 @@ xa_status xa_role_create(xa_db *db, const char *actor, const char *name,
     status = xa__tx_begin(db, err);
     if (status != XA_OK) goto done;
     status = xa__actor_require(db, actor, now_ms, 0, "role.manage",
-                               &actor_pol, err);
+                               &actor_pol, actor_jid, err);
     if (status != XA_OK) goto rollback;
-    (void)xa__jid_canonical(actor, actor_jid, sizeof actor_jid, NULL, 0, NULL, 0,
-                            NULL);
     if (!xa__role_name_valid(name)) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid role name");
         status = XA_INVALID_ARGUMENT;
@@ -189,10 +187,8 @@ xa_status xa_role_set_grants(xa_db *db, const char *actor, const char *name,
     status = xa__tx_begin(db, err);
     if (status != XA_OK) goto done;
     status = xa__actor_require(db, actor, now_ms, 0, "role.manage",
-                               &actor_pol, err);
+                               &actor_pol, actor_jid, err);
     if (status != XA_OK) goto rollback;
-    (void)xa__jid_canonical(actor, actor_jid, sizeof actor_jid, NULL, 0, NULL, 0,
-                            NULL);
     if (!xa__role_name_valid(name)) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid role name");
         status = XA_INVALID_ARGUMENT;
@@ -252,10 +248,8 @@ xa_status xa_role_delete(xa_db *db, const char *actor, const char *name,
     status = xa__tx_begin(db, err);
     if (status != XA_OK) goto done;
     status = xa__actor_require(db, actor, now_ms, 0, "role.manage",
-                               &actor_pol, err);
+                               &actor_pol, actor_jid, err);
     if (status != XA_OK) goto rollback;
-    (void)xa__jid_canonical(actor, actor_jid, sizeof actor_jid, NULL, 0, NULL, 0,
-                            NULL);
     if (!xa__role_name_valid(name)) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid role name");
         status = XA_INVALID_ARGUMENT;
@@ -343,7 +337,7 @@ xa_status xa_role_get(xa_db *db, const char *actor, const char *name,
     status = xa__tx_begin_read(db, err);
     if (status == XA_OK) {
         status = xa__actor_require_any(db, actor, now_ms, ROLE_READ_GRANTS,
-                                       NULL, err);
+                                       NULL, NULL, err);
         if (status == XA_OK && !xa__role_name_valid(name)) {
             xa__seterr(err, XA_INVALID_ARGUMENT, "invalid role name");
             status = XA_INVALID_ARGUMENT;
@@ -382,7 +376,7 @@ xa_status xa_role_list(xa_db *db, const char *actor, int64_t now_ms,
     status = xa__tx_begin_read(db, err);
     if (status == XA_OK) {
         status = xa__actor_require_any(db, actor, now_ms, ROLE_READ_GRANTS,
-                                       NULL, err);
+                                       NULL, NULL, err);
         if (status == XA_OK)
             status = xa__store_role_list(db, out, count, err);
         if (status == XA_OK) {
@@ -423,10 +417,8 @@ static xa_status role_assignment_change(xa_db *db, const char *actor,
     status = xa__tx_begin(db, err);
     if (status != XA_OK) goto done;
     status = xa__actor_require(db, actor, now_ms, 0, NULL,
-                               &actor_pol, err);
+                               &actor_pol, actor_jid, err);
     if (status != XA_OK) goto rollback;
-    (void)xa__jid_canonical(actor, actor_jid, sizeof actor_jid, NULL, 0, NULL, 0,
-                            NULL);
     if (!xa__role_name_valid(role)) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid role name");
         status = XA_INVALID_ARGUMENT;

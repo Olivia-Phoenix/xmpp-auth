@@ -139,22 +139,25 @@ static xa_status deny_permission(xa_error *err, const char *detail) {
     return XA_PERMISSION;
 }
 
-static xa_status compile_actor(xa_db *db, const char *actor, int64_t now_ms,
+static xa_status compile_actor(xa_db *db, const char *jid_in, int64_t now_ms,
                                int admin_only, const char *grant_or_null,
                                const char *const *grants, xa_policy **out,
-                               xa_error *err) {
+                               char actor_jid[XA_JID_BUF], xa_error *err) {
     char jid[XA_JID_BUF];
     xa_policy *policy = NULL;
     xa_status status;
 
     if (out != NULL) *out = NULL;
-    if (db == NULL || actor == NULL) {
+    if (db == NULL || jid_in == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "database and actor are required");
         return XA_INVALID_ARGUMENT;
     }
-    if (xa__jid_canonical(actor, jid, sizeof jid, NULL, 0, NULL, 0, NULL) !=
+    if (xa__jid_canonical(jid_in, jid, sizeof jid, NULL, 0, NULL, 0, NULL) !=
         XA_OK) {
         return deny_permission(err, "permission denied");
+    }
+    if (actor_jid != NULL) {
+        memcpy(actor_jid, jid, strlen(jid) + 1);
     }
     status = xa__policy_compile(db, jid, &policy, err);
     if (status == XA_NOT_FOUND) {
@@ -199,15 +202,17 @@ static xa_status compile_actor(xa_db *db, const char *actor, int64_t now_ms,
 
 xa_status xa__actor_require(xa_db *db, const char *actor, int64_t now_ms,
                             int admin_only, const char *grant_or_null,
-                            xa_policy **out, xa_error *err) {
+                            xa_policy **out, char actor_jid[XA_JID_BUF],
+                            xa_error *err) {
     return compile_actor(db, actor, now_ms, admin_only, grant_or_null,
-                         NULL, out, err);
+                         NULL, out, actor_jid, err);
 }
 
 xa_status xa__actor_require_any(xa_db *db, const char *actor, int64_t now_ms,
                                 const char *const *grants, xa_policy **out,
-                                xa_error *err) {
-    return compile_actor(db, actor, now_ms, 0, NULL, grants, out, err);
+                                char actor_jid[XA_JID_BUF], xa_error *err) {
+    return compile_actor(db, actor, now_ms, 0, NULL, grants, out, actor_jid,
+                         err);
 }
 
 xa_status xa__target_require(xa_db *db, const xa_policy *actor,

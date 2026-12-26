@@ -161,10 +161,8 @@ xa_status xa_account_create(xa_db *db, const char *actor, const char *jid,
     status = xa__tx_begin(db, err);
     if (status != XA_OK) goto done;
     status = xa__actor_require(db, actor, now_ms, 0, "account.manage",
-                               &actor_pol, err);
+                               &actor_pol, actor_jid, err);
     if (status != XA_OK) goto rollback;
-    (void)xa__jid_canonical(actor, actor_jid, sizeof actor_jid, NULL, 0, NULL, 0,
-                            NULL);
     status = xa__jid_canonical(jid, canon, sizeof canon, localpart,
                                sizeof localpart, domain, sizeof domain, err);
     if (status != XA_OK) goto rollback;
@@ -256,7 +254,7 @@ xa_status xa_account_get(xa_db *db, const char *actor, const char *jid,
     status = xa__tx_begin_read(db, err);
     if (status == XA_OK) {
         status = xa__actor_require(db, actor, now_ms, 0, "account.read", NULL,
-                                   err);
+                                   NULL, err);
         if (status == XA_OK)
             status = xa__jid_canonical(jid, canon, sizeof canon, NULL, 0, NULL, 0,
                                        err);
@@ -297,7 +295,7 @@ xa_status xa_account_list(xa_db *db, const char *actor,
     status = xa__tx_begin_read(db, err);
     if (status == XA_OK) {
         status = xa__actor_require(db, actor, now_ms, 0, "account.read", NULL,
-                                   err);
+                                   NULL, err);
         if (status == XA_OK && domain_or_null != NULL) {
             status = xa__domain_canonical(domain_or_null, domain, sizeof domain,
                                           err);
@@ -338,10 +336,8 @@ static xa_status account_set_state(xa_db *db, const char *actor, const char *jid
     status = xa__tx_begin(db, err);
     if (status != XA_OK) goto done;
     status = xa__actor_require(db, actor, now_ms, 0, "account.manage",
-                               &actor_pol, err);
+                               &actor_pol, actor_jid, err);
     if (status != XA_OK) goto rollback;
-    (void)xa__jid_canonical(actor, actor_jid, sizeof actor_jid, NULL, 0, NULL, 0,
-                            NULL);
     status = resolve_target(db, actor_pol, jid, now_ms, canon, &target_id,
                             &target_pol, err);
     if (status != XA_OK) goto rollback;
@@ -417,10 +413,8 @@ xa_status xa_account_delete(xa_db *db, const char *actor, const char *jid,
     status = xa__tx_begin(db, err);
     if (status != XA_OK) goto done;
     status = xa__actor_require(db, actor, now_ms, 0, "account.manage",
-                               &actor_pol, err);
+                               &actor_pol, actor_jid, err);
     if (status != XA_OK) goto rollback;
-    (void)xa__jid_canonical(actor, actor_jid, sizeof actor_jid, NULL, 0, NULL, 0,
-                            NULL);
     status = resolve_target(db, actor_pol, jid, now_ms, canon, &target_id,
                             &target_pol, err);
     if (status != XA_OK) goto rollback;
@@ -474,10 +468,8 @@ xa_status xa_account_set_password(xa_db *db, const char *actor, const char *jid,
     status = xa__tx_begin(db, err);
     if (status != XA_OK) goto done;
     status = xa__actor_require(db, actor, now_ms, 0, "account.manage",
-                               &actor_pol, err);
+                               &actor_pol, actor_jid, err);
     if (status != XA_OK) goto rollback;
-    (void)xa__jid_canonical(actor, actor_jid, sizeof actor_jid, NULL, 0, NULL, 0,
-                            NULL);
     status = resolve_target(db, actor_pol, jid, now_ms, canon, &target_id,
                             &target_pol, err);
     if (status != XA_OK) goto rollback;
@@ -519,10 +511,7 @@ xa_status xa_account_change_password(xa_db *db, const char *actor,
     status = xa__tx_begin(db, err);
     if (status != XA_OK) goto done;
     status = xa__actor_require(db, actor, now_ms, 0, "account.password", NULL,
-                               err);
-    if (status != XA_OK) goto rollback;
-    status = xa__jid_canonical(actor, actor_jid, sizeof actor_jid, NULL, 0, NULL,
-                               0, err);
+                               actor_jid, err);
     if (status != XA_OK) goto rollback;
     status = xa__account_id_by_jid(db, actor_jid, &account_id, err);
     if (status != XA_OK) goto rollback;
@@ -569,10 +558,8 @@ static xa_status account_cert_change(xa_db *db, const char *actor,
     status = xa__tx_begin(db, err);
     if (status != XA_OK) goto done;
     status = xa__actor_require(db, actor, now_ms, 0, "account.manage",
-                               &actor_pol, err);
+                               &actor_pol, actor_jid, err);
     if (status != XA_OK) goto rollback;
-    (void)xa__jid_canonical(actor, actor_jid, sizeof actor_jid, NULL, 0, NULL, 0,
-                            NULL);
     status = resolve_target(db, actor_pol, jid, now_ms, canon, &target_id,
                             &target_pol, err);
     if (status != XA_OK) goto rollback;
@@ -659,10 +646,9 @@ static xa_status admin_bit_change(xa_db *db, const char *actor, const char *jid,
     xa__db_lock(db);
     status = xa__tx_begin(db, err);
     if (status != XA_OK) goto done;
-    status = xa__actor_require(db, actor, now_ms, 1, NULL, &actor_pol, err);
+    status = xa__actor_require(db, actor, now_ms, 1, NULL, &actor_pol, actor_jid,
+                               err);
     if (status != XA_OK) goto rollback;
-    (void)xa__jid_canonical(actor, actor_jid, sizeof actor_jid, NULL, 0, NULL, 0,
-                            NULL);
     status = resolve_target(db, actor_pol, jid, now_ms, canon, &target_id,
                             &target_pol, err);
     if (status != XA_OK) goto rollback;

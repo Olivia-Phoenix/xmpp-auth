@@ -24,13 +24,17 @@ int xa__role_name_valid(const char *name);
 int xa__localpart_valid(const char *localpart);
 
 /* Authorization helpers. Actor and target policies are compiled inside the
- * caller's open transaction; these functions never lock or begin/commit. */
+ * caller's open transaction; these functions never lock or begin/commit.
+ * actor_jid may be NULL; when XA_OK is returned and actor_jid != NULL, it
+ * receives the NUL-terminated canonical bare actor JID (valid only on
+ * success). */
 xa_status xa__actor_require(xa_db *db, const char *actor, int64_t now_ms,
                             int admin_only, const char *grant_or_null,
-                            xa_policy **out, xa_error *err);
+                            xa_policy **out, char actor_jid[XA_JID_BUF],
+                            xa_error *err);
 xa_status xa__actor_require_any(xa_db *db, const char *actor, int64_t now_ms,
                                 const char *const *grants, xa_policy **out,
-                                xa_error *err);
+                                char actor_jid[XA_JID_BUF], xa_error *err);
 xa_status xa__target_require(xa_db *db, const xa_policy *actor,
                              const char *target_jid, int64_t now_ms,
                              xa_policy **out, xa_error *err);

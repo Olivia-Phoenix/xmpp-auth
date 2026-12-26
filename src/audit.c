@@ -38,7 +38,7 @@ xa_status xa_audit_query(xa_db *db, const char *actor, int64_t after_id,
     status = xa__tx_begin_read(db, err);
     if (status == XA_OK) {
         status = xa__actor_require(db, actor, now_ms, 0, "audit.read",
-                                   &actor_pol, err);
+                                   &actor_pol, NULL, err);
         if (status == XA_OK)
             status = xa__store_audit_query(db, after_id, effective, out, count,
                                            err);
