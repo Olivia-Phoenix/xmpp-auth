@@ -4,9 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "../db_internal.h"
-#include "../internal.h"
-#include "sqlite3.h"
+#include "xa_sqlite_internal.h"
 #include "xa_sqlite.h"
 
 static inline char *xa__sqlite_dup_text(const unsigned char *text, size_t len) {
@@ -23,33 +21,34 @@ static inline char *xa__sqlite_dup_str(const char *s) {
 }
 
 static inline char *xa__sqlite_dup_column(sqlite3_stmt *st, int col) {
-    const unsigned char *text = sqlite3_column_text(st, col);
-    int bytes = sqlite3_column_bytes(st, col);
+    char *copy = NULL;
+    xs_error xerr;
 
-    if (text == NULL) {
-        text = (const unsigned char *)"";
-        bytes = 0;
-    }
-    return xa__sqlite_dup_text(text, bytes > 0 ? (size_t)bytes : 0);
+    if (xs_dup_column_text(st, col, false, &copy, &xerr) != XS_OK) return NULL;
+    if (copy == NULL) return xa__sqlite_dup_str("");
+    return copy;
 }
 
 static inline xa_status xa__sqlite_prepare(xa_db *db, const char *sql,
                                            sqlite3_stmt **out, xa_error *err) {
-    if (sqlite3_prepare_v2(db->conn, sql, -1, out, NULL) != SQLITE_OK)
-        return xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
-    return XA_OK;
+    xs_error xerr;
+    xs_status status = xs_prepare(xa__db_conn(db), sql, out, &xerr);
+
+    return xa__map_xs(err, status, &xerr);
 }
 
 static inline xa_status xa__sqlite_step_done(xa_db *db, sqlite3_stmt *st,
                                              xa_error *err) {
-    int rc = sqlite3_step(st);
+    xs_error xerr;
+    xs_status status;
 
-    if (rc == SQLITE_DONE) return XA_OK;
-    if (rc == SQLITE_CONSTRAINT) {
+    (void)db;
+    status = xs_step_done(st, &xerr);
+    if (status == XS_CONFLICT) {
         xa__seterr(err, XA_CONFLICT, "constraint violation");
         return XA_CONFLICT;
     }
-    return xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+    return xa__map_xs(err, status, &xerr);
 }
 
 static inline int xa__sqlite_append_string(char ***items, size_t *count,

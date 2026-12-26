@@ -3,7 +3,7 @@
 
 #include "../db_internal.h"
 #include "../internal.h"
-#include "sqlite3.h"
+#include "xa_sqlite_internal.h"
 #include "xa_sqlite.h"
 #include "xa_sqlite_util.h"
 
@@ -27,7 +27,7 @@ xa_status xa__store_audit_query(xa_db *db, int64_t after_id, size_t limit,
 
     if (out != NULL) *out = NULL;
     if (count != NULL) *count = 0;
-    if (db == NULL || db->conn == NULL || out == NULL || count == NULL) {
+    if (db == NULL || xa__db_conn(db) == NULL || out == NULL || count == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid audit query request");
         return XA_INVALID_ARGUMENT;
     }
@@ -39,7 +39,7 @@ xa_status xa__store_audit_query(xa_db *db, int64_t after_id, size_t limit,
     if (rc == SQLITE_OK)
         rc = sqlite3_bind_int64(st, 2, (sqlite3_int64)limit);
     if (rc != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto fail;
     }
 
@@ -49,7 +49,7 @@ xa_status xa__store_audit_query(xa_db *db, int64_t after_id, size_t limit,
         rc = sqlite3_step(st);
         if (rc == SQLITE_DONE) break;
         if (rc != SQLITE_ROW) {
-            status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+            status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
             goto fail;
         }
         grown = (xa_audit_entry *)realloc(items, (n + 1) * sizeof *grown);

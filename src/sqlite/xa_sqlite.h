@@ -1,9 +1,8 @@
-#ifndef XA_SQLITE_INTERNAL_H
-#define XA_SQLITE_INTERNAL_H
+#ifndef XA_SQLITE_H
+#define XA_SQLITE_H
 
 #include <stdint.h>
 
-#include "sqlite3.h"
 #include "xmpp_auth.h"
 #include "xmpp_auth_sqlite.h"
 
@@ -21,7 +20,6 @@ xa_status xa__audit(xa_db *db, int64_t ts, const char *actor,
                     const char *action, const char *target,
                     const char *reason_or_null, const char *detail_or_null,
                     xa_error *err);
-xa_status xa__sqlite_err(sqlite3 *conn, xa_status code, xa_error *err);
 
 /* Policy snapshot loaders (xa_sqlite_policy.c). Callers hold an open read
  * transaction on db; these functions never begin, commit or roll back.

@@ -3,7 +3,7 @@
 
 #include "../db_internal.h"
 #include "../internal.h"
-#include "sqlite3.h"
+#include "xa_sqlite_internal.h"
 #include "xa_sqlite.h"
 #include "xa_sqlite_util.h"
 
@@ -16,19 +16,19 @@ xa_status xa__store_policy_account(xa_db *db, const char *bare_jid,
     if (account_id != NULL) *account_id = 0;
     if (active != NULL) *active = 0;
     if (admin != NULL) *admin = 0;
-    if (db == NULL || db->conn == NULL || bare_jid == NULL ||
+    if (db == NULL || xa__db_conn(db) == NULL || bare_jid == NULL ||
         found == NULL || account_id == NULL || active == NULL || admin == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid policy account request");
         return XA_INVALID_ARGUMENT;
     }
 
-    rc = sqlite3_prepare_v2(db->conn,
+    rc = sqlite3_prepare_v2(xa__db_conn(db),
         "SELECT id, state, admin FROM accounts WHERE jid = ?1",
         -1, &st, NULL);
     if (rc != SQLITE_OK)
-        return xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        return xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
     if (sqlite3_bind_text(st, 1, bare_jid, -1, SQLITE_TRANSIENT) != SQLITE_OK) {
-        xa_status status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        xa_status status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         sqlite3_finalize(st);
         return status;
     }
@@ -40,7 +40,7 @@ xa_status xa__store_policy_account(xa_db *db, const char *bare_jid,
         *active = state != NULL && strcmp((const char *)state, "active") == 0;
         *admin = sqlite3_column_int(st, 2) != 0;
     } else if (rc != SQLITE_DONE) {
-        xa_status status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        xa_status status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         sqlite3_finalize(st);
         return status;
     }
@@ -54,17 +54,17 @@ xa_status xa__store_policy_setting_bool(xa_db *db, const char *key,
     int rc;
 
     if (out != NULL) *out = 0;
-    if (db == NULL || db->conn == NULL || key == NULL || out == NULL) {
+    if (db == NULL || xa__db_conn(db) == NULL || key == NULL || out == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid policy setting request");
         return XA_INVALID_ARGUMENT;
     }
 
-    rc = sqlite3_prepare_v2(db->conn,
+    rc = sqlite3_prepare_v2(xa__db_conn(db),
         "SELECT value FROM settings WHERE key = ?1", -1, &st, NULL);
     if (rc != SQLITE_OK)
-        return xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        return xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
     if (sqlite3_bind_text(st, 1, key, -1, SQLITE_TRANSIENT) != SQLITE_OK) {
-        xa_status status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        xa_status status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         sqlite3_finalize(st);
         return status;
     }
@@ -73,7 +73,7 @@ xa_status xa__store_policy_setting_bool(xa_db *db, const char *key,
         const unsigned char *value = sqlite3_column_text(st, 0);
         *out = value != NULL && strcmp((const char *)value, "true") == 0;
     } else if (rc != SQLITE_DONE) {
-        xa_status status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        xa_status status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         sqlite3_finalize(st);
         return status;
     }
@@ -89,18 +89,18 @@ xa_status xa__store_policy_setting_int(xa_db *db, const char *key,
 
     if (present != NULL) *present = 0;
     if (out != NULL) *out = 0;
-    if (db == NULL || db->conn == NULL || key == NULL ||
+    if (db == NULL || xa__db_conn(db) == NULL || key == NULL ||
         present == NULL || out == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid policy setting request");
         return XA_INVALID_ARGUMENT;
     }
 
-    rc = sqlite3_prepare_v2(db->conn,
+    rc = sqlite3_prepare_v2(xa__db_conn(db),
         "SELECT value FROM settings WHERE key = ?1", -1, &st, NULL);
     if (rc != SQLITE_OK)
-        return xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        return xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
     if (sqlite3_bind_text(st, 1, key, -1, SQLITE_TRANSIENT) != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         sqlite3_finalize(st);
         return status;
     }
@@ -118,7 +118,7 @@ xa_status xa__store_policy_setting_int(xa_db *db, const char *key,
             *out = parsed;
         }
     } else if (rc != SQLITE_DONE) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
     }
     sqlite3_finalize(st);
     return status;
@@ -144,12 +144,12 @@ xa_status xa__store_policy_grants(xa_db *db, int64_t account_id,
 
     if (out != NULL) *out = NULL;
     if (count != NULL) *count = 0;
-    if (db == NULL || db->conn == NULL || out == NULL || count == NULL) {
+    if (db == NULL || xa__db_conn(db) == NULL || out == NULL || count == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid policy grant request");
         return XA_INVALID_ARGUMENT;
     }
 
-    rc = sqlite3_prepare_v2(db->conn,
+    rc = sqlite3_prepare_v2(xa__db_conn(db),
         "SELECT rg.grant_name, r.name, rg.value "
         "FROM role_grants rg "
         "JOIN account_roles ar ON ar.role_id = rg.role_id "
@@ -158,9 +158,9 @@ xa_status xa__store_policy_grants(xa_db *db, int64_t account_id,
         "ORDER BY rg.grant_name, r.name, rg.scope_role_id",
         -1, &st, NULL);
     if (rc != SQLITE_OK)
-        return xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        return xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
     if (sqlite3_bind_int64(st, 1, (sqlite3_int64)account_id) != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
 
@@ -170,7 +170,7 @@ xa_status xa__store_policy_grants(xa_db *db, int64_t account_id,
         rc = sqlite3_step(st);
         if (rc == SQLITE_DONE) break;
         if (rc != SQLITE_ROW) {
-            status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+            status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
             goto done;
         }
         if (n == cap) {
@@ -259,12 +259,12 @@ xa_status xa__store_policy_overlays(xa_db *db, int64_t account_id,
 
     if (out != NULL) *out = NULL;
     if (count != NULL) *count = 0;
-    if (db == NULL || db->conn == NULL || out == NULL || count == NULL) {
+    if (db == NULL || xa__db_conn(db) == NULL || out == NULL || count == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid policy overlay request");
         return XA_INVALID_ARGUMENT;
     }
 
-    rc = sqlite3_prepare_v2(db->conn,
+    rc = sqlite3_prepare_v2(xa__db_conn(db),
         "SELECT o.id, o.room_allowlist_active, COALESCE(s.expires_at, 0), "
         "e.kind, e.grant_name, e.value, e.room_jid, "
         "CASE WHEN o.sanction_id IS NULL THEN 1 ELSE 0 END "
@@ -278,9 +278,9 @@ xa_status xa__store_policy_overlays(xa_db *db, int64_t account_id,
         "o.id, e.rowid",
         -1, &st, NULL);
     if (rc != SQLITE_OK)
-        return xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        return xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
     if (sqlite3_bind_int64(st, 1, (sqlite3_int64)account_id) != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
 
@@ -290,7 +290,7 @@ xa_status xa__store_policy_overlays(xa_db *db, int64_t account_id,
         rc = sqlite3_step(st);
         if (rc == SQLITE_DONE) break;
         if (rc != SQLITE_ROW) {
-            status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+            status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
             goto done;
         }
         overlay_id = (int64_t)sqlite3_column_int64(st, 0);

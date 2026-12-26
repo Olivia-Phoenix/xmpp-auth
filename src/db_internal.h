@@ -4,13 +4,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "sqlite3.h"
 #include "sync.h"
 
 struct xa_cache_bucket;
+struct xs_db;
 
 struct xa_db {
-    sqlite3 *conn;
+    struct xs_db *shared;
     xa_mutex mu;
     struct xa_cache_bucket *cache_buckets;
     size_t cache_nbuckets;

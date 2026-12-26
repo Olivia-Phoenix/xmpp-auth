@@ -3,7 +3,7 @@
 
 #include "../db_internal.h"
 #include "../internal.h"
-#include "sqlite3.h"
+#include "xa_sqlite_internal.h"
 #include "xa_sqlite.h"
 #include "xa_sqlite_util.h"
 
@@ -37,7 +37,7 @@ static xa_status read_invitation_row(xa_db *db, sqlite3_stmt *st,
 
     if (rc == SQLITE_DONE) return XA_OK;
     if (rc != SQLITE_ROW)
-        return xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        return xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
 
     memset(out, 0, sizeof *out);
     out->id = (int64_t)sqlite3_column_int64(st, 0);
@@ -98,7 +98,7 @@ xa_status xa__store_invitation_insert(xa_db *db, int activation,
     xa_status status;
     int rc;
 
-    if (db == NULL || db->conn == NULL || hash == NULL || domain == NULL ||
+    if (db == NULL || xa__db_conn(db) == NULL || hash == NULL || domain == NULL ||
         issued_by == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid invitation request");
         return XA_INVALID_ARGUMENT;
@@ -125,7 +125,7 @@ xa_status xa__store_invitation_insert(xa_db *db, int activation,
     if (rc == SQLITE_OK)
         rc = sqlite3_bind_int64(st, 9, (sqlite3_int64)expires_at);
     if (rc != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     status = xa__sqlite_step_done(db, st, err);
@@ -143,7 +143,7 @@ xa_status xa__store_invitation_get_by_id(xa_db *db, int64_t id,
 
     if (found != NULL) *found = 0;
     if (out != NULL) memset(out, 0, sizeof *out);
-    if (db == NULL || db->conn == NULL || out == NULL || found == NULL) {
+    if (db == NULL || xa__db_conn(db) == NULL || out == NULL || found == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid invitation request");
         return XA_INVALID_ARGUMENT;
     }
@@ -155,7 +155,7 @@ xa_status xa__store_invitation_get_by_id(xa_db *db, int64_t id,
         "WHERE i.id = ?1", &st, err);
     if (status != XA_OK) return status;
     if (sqlite3_bind_int64(st, 1, (sqlite3_int64)id) != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     status = read_invitation_row(db, st, out, found, err);
@@ -175,7 +175,7 @@ xa_status xa__store_invitation_get_by_token(xa_db *db, int activation,
 
     if (found != NULL) *found = 0;
     if (out != NULL) memset(out, 0, sizeof *out);
-    if (db == NULL || db->conn == NULL || hash == NULL || out == NULL ||
+    if (db == NULL || xa__db_conn(db) == NULL || hash == NULL || out == NULL ||
         found == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid invitation request");
         return XA_INVALID_ARGUMENT;
@@ -192,7 +192,7 @@ xa_status xa__store_invitation_get_by_token(xa_db *db, int activation,
         rc = sqlite3_bind_text(st, 2, activation ? "activate" : "invite", -1,
                                SQLITE_STATIC);
     if (rc != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     status = read_invitation_row(db, st, out, found, err);
@@ -210,7 +210,7 @@ xa_status xa__store_invitation_mark_redeemed(xa_db *db, int64_t id,
     xa_status status;
     int rc;
 
-    if (db == NULL || db->conn == NULL) {
+    if (db == NULL || xa__db_conn(db) == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid invitation request");
         return XA_INVALID_ARGUMENT;
     }
@@ -225,11 +225,11 @@ xa_status xa__store_invitation_mark_redeemed(xa_db *db, int64_t id,
     if (rc == SQLITE_OK)
         rc = sqlite3_bind_int64(st, 3, (sqlite3_int64)id);
     if (rc != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     status = xa__sqlite_step_done(db, st, err);
-    if (status == XA_OK && sqlite3_changes(db->conn) != 1) {
+    if (status == XA_OK && sqlite3_changes(xa__db_conn(db)) != 1) {
         xa__seterr(err, XA_CONFLICT, "invitation is no longer pending");
         status = XA_CONFLICT;
     }
@@ -247,7 +247,7 @@ xa_status xa__store_invitation_mark_revoked(xa_db *db, int64_t id,
     xa_status status;
     int rc;
 
-    if (db == NULL || db->conn == NULL || revoked_by == NULL) {
+    if (db == NULL || xa__db_conn(db) == NULL || revoked_by == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid invitation request");
         return XA_INVALID_ARGUMENT;
     }
@@ -262,11 +262,11 @@ xa_status xa__store_invitation_mark_revoked(xa_db *db, int64_t id,
     if (rc == SQLITE_OK)
         rc = sqlite3_bind_int64(st, 3, (sqlite3_int64)id);
     if (rc != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     status = xa__sqlite_step_done(db, st, err);
-    if (status == XA_OK && sqlite3_changes(db->conn) != 1) {
+    if (status == XA_OK && sqlite3_changes(xa__db_conn(db)) != 1) {
         xa__seterr(err, XA_CONFLICT, "invitation is no longer pending");
         status = XA_CONFLICT;
     }
@@ -284,7 +284,7 @@ xa_status xa__store_activation_revoke_pending(xa_db *db, int64_t account_id,
     xa_status status;
     int rc;
 
-    if (db == NULL || db->conn == NULL || revoked_by == NULL) {
+    if (db == NULL || xa__db_conn(db) == NULL || revoked_by == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid activation request");
         return XA_INVALID_ARGUMENT;
     }
@@ -300,7 +300,7 @@ xa_status xa__store_activation_revoke_pending(xa_db *db, int64_t account_id,
     if (rc == SQLITE_OK)
         rc = sqlite3_bind_int64(st, 3, (sqlite3_int64)account_id);
     if (rc != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     status = xa__sqlite_step_done(db, st, err);
@@ -323,7 +323,7 @@ xa_status xa__store_invitation_list(xa_db *db, const char *domain_or_null,
 
     if (out != NULL) *out = NULL;
     if (count != NULL) *count = 0;
-    if (db == NULL || db->conn == NULL || out == NULL || count == NULL) {
+    if (db == NULL || xa__db_conn(db) == NULL || out == NULL || count == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid invitation request");
         return XA_INVALID_ARGUMENT;
     }
@@ -348,7 +348,7 @@ xa_status xa__store_invitation_list(xa_db *db, const char *domain_or_null,
         rc = sqlite3_bind_int64(st, 4, (sqlite3_int64)now_ms);
     if (rc == SQLITE_OK) rc = bind_nullable_text(st, 5, issued_by_or_null);
     if (rc != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
 
@@ -364,7 +364,7 @@ xa_status xa__store_invitation_list(xa_db *db, const char *domain_or_null,
         rc = sqlite3_step(st);
         if (rc == SQLITE_DONE) break;
         if (rc != SQLITE_ROW) {
-            status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+            status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
             goto fail;
         }
         grown = (xa_invitation *)realloc(items, (n + 1) * sizeof *grown);

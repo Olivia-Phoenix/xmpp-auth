@@ -4,7 +4,7 @@
 #include "../db_internal.h"
 #include "../internal.h"
 #include "../scram.h"
-#include "sqlite3.h"
+#include "xa_sqlite_internal.h"
 #include "xa_sqlite.h"
 #include "xa_sqlite_util.h"
 
@@ -17,21 +17,21 @@ xa_status xa__store_domain_exists(xa_db *db, const char *name, int *exists,
     int rc;
 
     if (exists != NULL) *exists = 0;
-    if (db == NULL || db->conn == NULL || name == NULL || exists == NULL) {
+    if (db == NULL || xa__db_conn(db) == NULL || name == NULL || exists == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid domain request");
         return XA_INVALID_ARGUMENT;
     }
     status = xa__sqlite_prepare(db, "SELECT 1 FROM domains WHERE name = ?1", &st, err);
     if (status != XA_OK) return status;
     if (sqlite3_bind_text(st, 1, name, -1, SQLITE_TRANSIENT) != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     rc = sqlite3_step(st);
     if (rc == SQLITE_ROW) {
         *exists = 1;
     } else if (rc != SQLITE_DONE) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
     }
 
 done:
@@ -47,7 +47,7 @@ xa_status xa__store_domain_info(xa_db *db, const char *name, int *found,
 
     if (found != NULL) *found = 0;
     if (is_default != NULL) *is_default = 0;
-    if (db == NULL || db->conn == NULL || name == NULL ||
+    if (db == NULL || xa__db_conn(db) == NULL || name == NULL ||
         found == NULL || is_default == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid domain request");
         return XA_INVALID_ARGUMENT;
@@ -56,7 +56,7 @@ xa_status xa__store_domain_info(xa_db *db, const char *name, int *found,
         "SELECT is_default FROM domains WHERE name = ?1", &st, err);
     if (status != XA_OK) return status;
     if (sqlite3_bind_text(st, 1, name, -1, SQLITE_TRANSIENT) != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     rc = sqlite3_step(st);
@@ -64,7 +64,7 @@ xa_status xa__store_domain_info(xa_db *db, const char *name, int *found,
         *found = 1;
         *is_default = sqlite3_column_int(st, 0) != 0 ? 1 : 0;
     } else if (rc != SQLITE_DONE) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
     }
 
 done:
@@ -78,7 +78,7 @@ xa_status xa__store_domain_has_default(xa_db *db, int *has_default, xa_error *er
     int rc;
 
     if (has_default != NULL) *has_default = 0;
-    if (db == NULL || db->conn == NULL || has_default == NULL) {
+    if (db == NULL || xa__db_conn(db) == NULL || has_default == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid domain request");
         return XA_INVALID_ARGUMENT;
     }
@@ -89,7 +89,7 @@ xa_status xa__store_domain_has_default(xa_db *db, int *has_default, xa_error *er
     if (rc == SQLITE_ROW) {
         *has_default = 1;
     } else if (rc != SQLITE_DONE) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
     }
     sqlite3_finalize(st);
     return status;
@@ -103,7 +103,7 @@ xa_status xa__store_domain_get_default(xa_db *db, char **out, int *found,
 
     if (out != NULL) *out = NULL;
     if (found != NULL) *found = 0;
-    if (db == NULL || db->conn == NULL || out == NULL || found == NULL) {
+    if (db == NULL || xa__db_conn(db) == NULL || out == NULL || found == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid domain request");
         return XA_INVALID_ARGUMENT;
     }
@@ -120,7 +120,7 @@ xa_status xa__store_domain_get_default(xa_db *db, char **out, int *found,
             *found = 1;
         }
     } else if (rc != SQLITE_DONE) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
     }
     sqlite3_finalize(st);
     return status;
@@ -132,7 +132,7 @@ xa_status xa__store_domain_insert(xa_db *db, const char *name, int is_default,
     xa_status status;
     int rc;
 
-    if (db == NULL || db->conn == NULL || name == NULL) {
+    if (db == NULL || xa__db_conn(db) == NULL || name == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid domain request");
         return XA_INVALID_ARGUMENT;
     }
@@ -146,7 +146,7 @@ xa_status xa__store_domain_insert(xa_db *db, const char *name, int is_default,
     if (rc == SQLITE_OK)
         rc = sqlite3_bind_int64(st, 3, (sqlite3_int64)created_at);
     if (rc != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     status = xa__sqlite_step_done(db, st, err);
@@ -160,14 +160,14 @@ xa_status xa__store_domain_delete(xa_db *db, const char *name, xa_error *err) {
     sqlite3_stmt *st = NULL;
     xa_status status;
 
-    if (db == NULL || db->conn == NULL || name == NULL) {
+    if (db == NULL || xa__db_conn(db) == NULL || name == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid domain request");
         return XA_INVALID_ARGUMENT;
     }
     status = xa__sqlite_prepare(db, "DELETE FROM domains WHERE name = ?1", &st, err);
     if (status != XA_OK) return status;
     if (sqlite3_bind_text(st, 1, name, -1, SQLITE_TRANSIENT) != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     status = xa__sqlite_step_done(db, st, err);
@@ -181,7 +181,7 @@ xa_status xa__store_domain_set_default(xa_db *db, const char *name, xa_error *er
     sqlite3_stmt *st = NULL;
     xa_status status;
 
-    if (db == NULL || db->conn == NULL || name == NULL) {
+    if (db == NULL || xa__db_conn(db) == NULL || name == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid domain request");
         return XA_INVALID_ARGUMENT;
     }
@@ -197,11 +197,11 @@ xa_status xa__store_domain_set_default(xa_db *db, const char *name, xa_error *er
         "UPDATE domains SET is_default = 1 WHERE name = ?1", &st, err);
     if (status != XA_OK) return status;
     if (sqlite3_bind_text(st, 1, name, -1, SQLITE_TRANSIENT) != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     status = xa__sqlite_step_done(db, st, err);
-    if (status == XA_OK && sqlite3_changes(db->conn) != 1) {
+    if (status == XA_OK && sqlite3_changes(xa__db_conn(db)) != 1) {
         xa__seterr(err, XA_NOT_FOUND, "unknown domain");
         status = XA_NOT_FOUND;
     }
@@ -218,7 +218,7 @@ xa_status xa__store_domain_account_count(xa_db *db, const char *name,
     int rc;
 
     if (count != NULL) *count = 0;
-    if (db == NULL || db->conn == NULL || name == NULL || count == NULL) {
+    if (db == NULL || xa__db_conn(db) == NULL || name == NULL || count == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid domain request");
         return XA_INVALID_ARGUMENT;
     }
@@ -226,14 +226,14 @@ xa_status xa__store_domain_account_count(xa_db *db, const char *name,
         "SELECT COUNT(*) FROM accounts WHERE domain = ?1", &st, err);
     if (status != XA_OK) return status;
     if (sqlite3_bind_text(st, 1, name, -1, SQLITE_TRANSIENT) != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     rc = sqlite3_step(st);
     if (rc == SQLITE_ROW) {
         *count = (int64_t)sqlite3_column_int64(st, 0);
     } else {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
     }
 
 done:
@@ -248,7 +248,7 @@ xa_status xa__store_domain_delete_pending_invitations(xa_db *db, const char *nam
     xa_status status;
     int rc;
 
-    if (db == NULL || db->conn == NULL || name == NULL) {
+    if (db == NULL || xa__db_conn(db) == NULL || name == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid domain request");
         return XA_INVALID_ARGUMENT;
     }
@@ -261,7 +261,7 @@ xa_status xa__store_domain_delete_pending_invitations(xa_db *db, const char *nam
     if (rc == SQLITE_OK)
         rc = sqlite3_bind_int64(st, 2, (sqlite3_int64)now_ms);
     if (rc != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     status = xa__sqlite_step_done(db, st, err);
@@ -281,7 +281,7 @@ xa_status xa__store_domains_list(xa_db *db, xa_domain **out, size_t *count,
 
     if (out != NULL) *out = NULL;
     if (count != NULL) *count = 0;
-    if (db == NULL || db->conn == NULL || out == NULL || count == NULL) {
+    if (db == NULL || xa__db_conn(db) == NULL || out == NULL || count == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid domain request");
         return XA_INVALID_ARGUMENT;
     }
@@ -295,7 +295,7 @@ xa_status xa__store_domains_list(xa_db *db, xa_domain **out, size_t *count,
         rc = sqlite3_step(st);
         if (rc == SQLITE_DONE) break;
         if (rc != SQLITE_ROW) {
-            status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+            status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
             goto fail;
         }
         grown = (xa_domain *)realloc(items, (n + 1) * sizeof *grown);
@@ -337,7 +337,7 @@ xa_status xa__store_setting_get(xa_db *db, const char *key, char **out,
 
     if (out != NULL) *out = NULL;
     if (is_set != NULL) *is_set = 0;
-    if (db == NULL || db->conn == NULL || key == NULL ||
+    if (db == NULL || xa__db_conn(db) == NULL || key == NULL ||
         out == NULL || is_set == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid setting request");
         return XA_INVALID_ARGUMENT;
@@ -345,7 +345,7 @@ xa_status xa__store_setting_get(xa_db *db, const char *key, char **out,
     status = xa__sqlite_prepare(db, "SELECT value FROM settings WHERE key = ?1", &st, err);
     if (status != XA_OK) return status;
     if (sqlite3_bind_text(st, 1, key, -1, SQLITE_TRANSIENT) != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     rc = sqlite3_step(st);
@@ -358,7 +358,7 @@ xa_status xa__store_setting_get(xa_db *db, const char *key, char **out,
             *is_set = 1;
         }
     } else if (rc != SQLITE_DONE) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
     }
 
 done:
@@ -372,7 +372,7 @@ xa_status xa__store_setting_set(xa_db *db, const char *key,
     xa_status status;
     int rc;
 
-    if (db == NULL || db->conn == NULL || key == NULL) {
+    if (db == NULL || xa__db_conn(db) == NULL || key == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid setting request");
         return XA_INVALID_ARGUMENT;
     }
@@ -380,7 +380,7 @@ xa_status xa__store_setting_set(xa_db *db, const char *key,
         status = xa__sqlite_prepare(db, "DELETE FROM settings WHERE key = ?1", &st, err);
         if (status != XA_OK) return status;
         if (sqlite3_bind_text(st, 1, key, -1, SQLITE_TRANSIENT) != SQLITE_OK) {
-            status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+            status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
             goto done;
         }
     } else {
@@ -392,7 +392,7 @@ xa_status xa__store_setting_set(xa_db *db, const char *key,
         if (rc == SQLITE_OK)
             rc = sqlite3_bind_text(st, 2, value_or_null, -1, SQLITE_TRANSIENT);
         if (rc != SQLITE_OK) {
-            status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+            status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
             goto done;
         }
     }
@@ -416,7 +416,7 @@ xa_status xa__store_settings_load(xa_db *db, char ***keys_out,
     if (keys_out != NULL) *keys_out = NULL;
     if (values_out != NULL) *values_out = NULL;
     if (count_out != NULL) *count_out = 0;
-    if (db == NULL || db->conn == NULL || keys_out == NULL ||
+    if (db == NULL || xa__db_conn(db) == NULL || keys_out == NULL ||
         values_out == NULL || count_out == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid settings request");
         return XA_INVALID_ARGUMENT;
@@ -432,7 +432,7 @@ xa_status xa__store_settings_load(xa_db *db, char ***keys_out,
         rc = sqlite3_step(st);
         if (rc == SQLITE_DONE) break;
         if (rc != SQLITE_ROW) {
-            status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+            status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
             goto fail;
         }
         key = xa__sqlite_dup_column(st, 0);
@@ -491,7 +491,7 @@ xa_status xa__store_accounts_empty(xa_db *db, int *empty, xa_error *err) {
     int rc;
 
     if (empty != NULL) *empty = 0;
-    if (db == NULL || db->conn == NULL || empty == NULL) {
+    if (db == NULL || xa__db_conn(db) == NULL || empty == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid account request");
         return XA_INVALID_ARGUMENT;
     }
@@ -502,7 +502,7 @@ xa_status xa__store_accounts_empty(xa_db *db, int *empty, xa_error *err) {
     if (rc == SQLITE_ROW) {
         *empty = sqlite3_column_int(st, 0) == 0 ? 1 : 0;
     } else {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
     }
     sqlite3_finalize(st);
     return status;
@@ -516,7 +516,7 @@ xa_status xa__store_account_id_by_jid(xa_db *db, const char *jid, int *found,
 
     if (found != NULL) *found = 0;
     if (id != NULL) *id = 0;
-    if (db == NULL || db->conn == NULL || jid == NULL ||
+    if (db == NULL || xa__db_conn(db) == NULL || jid == NULL ||
         found == NULL || id == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid account request");
         return XA_INVALID_ARGUMENT;
@@ -524,7 +524,7 @@ xa_status xa__store_account_id_by_jid(xa_db *db, const char *jid, int *found,
     status = xa__sqlite_prepare(db, "SELECT id FROM accounts WHERE jid = ?1", &st, err);
     if (status != XA_OK) return status;
     if (sqlite3_bind_text(st, 1, jid, -1, SQLITE_TRANSIENT) != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     rc = sqlite3_step(st);
@@ -532,7 +532,7 @@ xa_status xa__store_account_id_by_jid(xa_db *db, const char *jid, int *found,
         *found = 1;
         *id = (int64_t)sqlite3_column_int64(st, 0);
     } else if (rc != SQLITE_DONE) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
     }
 
 done:
@@ -549,7 +549,7 @@ xa_status xa__store_account_create_row(xa_db *db, const char *domain,
     int rc;
 
     if (id_out != NULL) *id_out = 0;
-    if (db == NULL || db->conn == NULL || domain == NULL || localpart == NULL ||
+    if (db == NULL || xa__db_conn(db) == NULL || domain == NULL || localpart == NULL ||
         jid == NULL || id_out == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid account request");
         return XA_INVALID_ARGUMENT;
@@ -569,12 +569,12 @@ xa_status xa__store_account_create_row(xa_db *db, const char *domain,
     if (rc == SQLITE_OK)
         rc = sqlite3_bind_int64(st, 5, (sqlite3_int64)created_at);
     if (rc != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     status = xa__sqlite_step_done(db, st, err);
     if (status == XA_OK)
-        *id_out = (int64_t)sqlite3_last_insert_rowid(db->conn);
+        *id_out = (int64_t)sqlite3_last_insert_rowid(xa__db_conn(db));
 
 done:
     sqlite3_finalize(st);
@@ -590,7 +590,7 @@ static xa_status load_account_roles(xa_db *db, int64_t account_id,
 
     if (out != NULL) *out = NULL;
     if (count != NULL) *count = 0;
-    if (db == NULL || db->conn == NULL || out == NULL || count == NULL) {
+    if (db == NULL || xa__db_conn(db) == NULL || out == NULL || count == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid role request");
         return XA_INVALID_ARGUMENT;
     }
@@ -601,7 +601,7 @@ static xa_status load_account_roles(xa_db *db, int64_t account_id,
         &st, err);
     if (status != XA_OK) return status;
     if (sqlite3_bind_int64(st, 1, (sqlite3_int64)account_id) != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto fail;
     }
     for (;;) {
@@ -610,7 +610,7 @@ static xa_status load_account_roles(xa_db *db, int64_t account_id,
 
         if (rc == SQLITE_DONE) break;
         if (rc != SQLITE_ROW) {
-            status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+            status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
             goto fail;
         }
         name = xa__sqlite_dup_column(st, 0);
@@ -648,7 +648,7 @@ xa_status xa__store_account_get_info(xa_db *db, const char *jid,
 
     if (found != NULL) *found = 0;
     if (out != NULL) memset(out, 0, sizeof *out);
-    if (db == NULL || db->conn == NULL || jid == NULL ||
+    if (db == NULL || xa__db_conn(db) == NULL || jid == NULL ||
         out == NULL || found == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid account request");
         return XA_INVALID_ARGUMENT;
@@ -659,7 +659,7 @@ xa_status xa__store_account_get_info(xa_db *db, const char *jid,
         &st, err);
     if (status != XA_OK) return status;
     if (sqlite3_bind_text(st, 1, jid, -1, SQLITE_TRANSIENT) != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     rc = sqlite3_step(st);
@@ -679,7 +679,7 @@ xa_status xa__store_account_get_info(xa_db *db, const char *jid,
         out->disabled_at = (int64_t)sqlite3_column_int64(st, 5);
         *found = 1;
     } else if (rc != SQLITE_DONE) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     sqlite3_finalize(st);
@@ -727,7 +727,7 @@ xa_status xa__store_account_list(xa_db *db, const char *domain_or_null,
 
     if (out != NULL) *out = NULL;
     if (count != NULL) *count = 0;
-    if (db == NULL || db->conn == NULL || out == NULL || count == NULL) {
+    if (db == NULL || xa__db_conn(db) == NULL || out == NULL || count == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid account request");
         return XA_INVALID_ARGUMENT;
     }
@@ -737,7 +737,7 @@ xa_status xa__store_account_list(xa_db *db, const char *domain_or_null,
     if (domain_or_null != NULL) {
         if (sqlite3_bind_text(st, 1, domain_or_null, -1, SQLITE_TRANSIENT) !=
             SQLITE_OK) {
-            status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+            status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
             goto fail;
         }
     }
@@ -748,7 +748,7 @@ xa_status xa__store_account_list(xa_db *db, const char *domain_or_null,
         rc = sqlite3_step(st);
         if (rc == SQLITE_DONE) break;
         if (rc != SQLITE_ROW) {
-            status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+            status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
             goto fail;
         }
         grown = (xa_account_info *)realloc(items, (n + 1) * sizeof *grown);
@@ -783,7 +783,7 @@ xa_status xa__store_account_list(xa_db *db, const char *domain_or_null,
     if (domain_or_null != NULL &&
         sqlite3_bind_text(rst, 1, domain_or_null, -1, SQLITE_TRANSIENT) !=
             SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto fail;
     }
     for (;;) {
@@ -793,7 +793,7 @@ xa_status xa__store_account_list(xa_db *db, const char *domain_or_null,
         rc = sqlite3_step(rst);
         if (rc == SQLITE_DONE) break;
         if (rc != SQLITE_ROW) {
-            status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+            status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
             goto fail;
         }
         jid = (const char *)sqlite3_column_text(rst, 0);
@@ -832,7 +832,7 @@ xa_status xa__store_account_set_state(xa_db *db, int64_t account_id, int active,
     xa_status status;
     int rc;
 
-    if (db == NULL || db->conn == NULL) {
+    if (db == NULL || xa__db_conn(db) == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid account request");
         return XA_INVALID_ARGUMENT;
     }
@@ -851,11 +851,11 @@ xa_status xa__store_account_set_state(xa_db *db, int64_t account_id, int active,
     if (rc == SQLITE_OK)
         rc = sqlite3_bind_int64(st, 3, (sqlite3_int64)account_id);
     if (rc != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     status = xa__sqlite_step_done(db, st, err);
-    if (status == XA_OK && sqlite3_changes(db->conn) != 1) {
+    if (status == XA_OK && sqlite3_changes(xa__db_conn(db)) != 1) {
         xa__seterr(err, XA_NOT_FOUND, "unknown account");
         status = XA_NOT_FOUND;
     }
@@ -870,18 +870,18 @@ xa_status xa__store_account_delete_row(xa_db *db, int64_t account_id,
     sqlite3_stmt *st = NULL;
     xa_status status;
 
-    if (db == NULL || db->conn == NULL) {
+    if (db == NULL || xa__db_conn(db) == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid account request");
         return XA_INVALID_ARGUMENT;
     }
     status = xa__sqlite_prepare(db, "DELETE FROM accounts WHERE id = ?1", &st, err);
     if (status != XA_OK) return status;
     if (sqlite3_bind_int64(st, 1, (sqlite3_int64)account_id) != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     status = xa__sqlite_step_done(db, st, err);
-    if (status == XA_OK && sqlite3_changes(db->conn) != 1) {
+    if (status == XA_OK && sqlite3_changes(xa__db_conn(db)) != 1) {
         xa__seterr(err, XA_NOT_FOUND, "unknown account");
         status = XA_NOT_FOUND;
     }
@@ -897,7 +897,7 @@ xa_status xa__store_account_set_admin(xa_db *db, int64_t account_id, int admin,
     xa_status status;
     int rc;
 
-    if (db == NULL || db->conn == NULL) {
+    if (db == NULL || xa__db_conn(db) == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid account request");
         return XA_INVALID_ARGUMENT;
     }
@@ -908,11 +908,11 @@ xa_status xa__store_account_set_admin(xa_db *db, int64_t account_id, int admin,
     if (rc == SQLITE_OK)
         rc = sqlite3_bind_int64(st, 2, (sqlite3_int64)account_id);
     if (rc != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     status = xa__sqlite_step_done(db, st, err);
-    if (status == XA_OK && sqlite3_changes(db->conn) != 1) {
+    if (status == XA_OK && sqlite3_changes(xa__db_conn(db)) != 1) {
         xa__seterr(err, XA_NOT_FOUND, "unknown account");
         status = XA_NOT_FOUND;
     }
@@ -932,7 +932,7 @@ xa_status xa__store_role_lookup(xa_db *db, const char *name, int *found,
 
     if (found != NULL) *found = 0;
     if (id_out != NULL) *id_out = 0;
-    if (db == NULL || db->conn == NULL || name == NULL ||
+    if (db == NULL || xa__db_conn(db) == NULL || name == NULL ||
         found == NULL || id_out == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid role request");
         return XA_INVALID_ARGUMENT;
@@ -940,7 +940,7 @@ xa_status xa__store_role_lookup(xa_db *db, const char *name, int *found,
     status = xa__sqlite_prepare(db, "SELECT id FROM roles WHERE name = ?1", &st, err);
     if (status != XA_OK) return status;
     if (sqlite3_bind_text(st, 1, name, -1, SQLITE_TRANSIENT) != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     rc = sqlite3_step(st);
@@ -948,7 +948,7 @@ xa_status xa__store_role_lookup(xa_db *db, const char *name, int *found,
         *found = 1;
         *id_out = (int64_t)sqlite3_column_int64(st, 0);
     } else if (rc != SQLITE_DONE) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
     }
 
 done:
@@ -963,7 +963,7 @@ xa_status xa__store_role_assign_row(xa_db *db, int64_t account_id, int64_t role_
     xa_status status;
     int rc;
 
-    if (db == NULL || db->conn == NULL || assigned_by == NULL) {
+    if (db == NULL || xa__db_conn(db) == NULL || assigned_by == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid role request");
         return XA_INVALID_ARGUMENT;
     }
@@ -980,7 +980,7 @@ xa_status xa__store_role_assign_row(xa_db *db, int64_t account_id, int64_t role_
     if (rc == SQLITE_OK)
         rc = sqlite3_bind_text(st, 4, assigned_by, -1, SQLITE_TRANSIENT);
     if (rc != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     status = xa__sqlite_step_done(db, st, err);
@@ -997,7 +997,7 @@ xa_status xa__store_other_active_admin_exists(xa_db *db, int64_t account_id,
     int rc;
 
     if (exists != NULL) *exists = 0;
-    if (db == NULL || db->conn == NULL || exists == NULL) {
+    if (db == NULL || xa__db_conn(db) == NULL || exists == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid admin guard request");
         return XA_INVALID_ARGUMENT;
     }
@@ -1007,14 +1007,14 @@ xa_status xa__store_other_active_admin_exists(xa_db *db, int64_t account_id,
         &st, err);
     if (status != XA_OK) return status;
     if (sqlite3_bind_int64(st, 1, (sqlite3_int64)account_id) != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     rc = sqlite3_step(st);
     if (rc == SQLITE_ROW) {
         *exists = sqlite3_column_int(st, 0) != 0 ? 1 : 0;
     } else {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
     }
 
 done:
@@ -1031,7 +1031,7 @@ xa_status xa__store_scram_replace(xa_db *db, int64_t account_id,
     xa_status status;
     int rc;
 
-    if (db == NULL || db->conn == NULL || rows == NULL) {
+    if (db == NULL || xa__db_conn(db) == NULL || rows == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid scram request");
         return XA_INVALID_ARGUMENT;
     }
@@ -1039,7 +1039,7 @@ xa_status xa__store_scram_replace(xa_db *db, int64_t account_id,
         "DELETE FROM scram_credentials WHERE account_id = ?1", &st, err);
     if (status != XA_OK) return status;
     if (sqlite3_bind_int64(st, 1, (sqlite3_int64)account_id) != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     status = xa__sqlite_step_done(db, st, err);
@@ -1079,7 +1079,7 @@ xa_status xa__store_scram_replace(xa_db *db, int64_t account_id,
             rc = sqlite3_bind_blob(st, 6, rows[i].server_key,
                                    (int)rows[i].server_key_len, SQLITE_TRANSIENT);
         if (rc != SQLITE_OK) {
-            status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+            status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
             goto done;
         }
         status = xa__sqlite_step_done(db, st, err);
@@ -1101,7 +1101,7 @@ xa_status xa__store_cert_binding_exists(xa_db *db, const char *cn,
     int rc;
 
     if (exists != NULL) *exists = 0;
-    if (db == NULL || db->conn == NULL || cn == NULL || domain == NULL ||
+    if (db == NULL || xa__db_conn(db) == NULL || cn == NULL || domain == NULL ||
         exists == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid certificate request");
         return XA_INVALID_ARGUMENT;
@@ -1113,14 +1113,14 @@ xa_status xa__store_cert_binding_exists(xa_db *db, const char *cn,
     if (rc == SQLITE_OK)
         rc = sqlite3_bind_text(st, 2, domain, -1, SQLITE_TRANSIENT);
     if (rc != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     rc = sqlite3_step(st);
     if (rc == SQLITE_ROW) {
         *exists = 1;
     } else if (rc != SQLITE_DONE) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
     }
 
 done:
@@ -1136,7 +1136,7 @@ xa_status xa__store_cert_binding_insert(xa_db *db, int64_t account_id,
     xa_status status;
     int rc;
 
-    if (db == NULL || db->conn == NULL || cn == NULL || domain == NULL ||
+    if (db == NULL || xa__db_conn(db) == NULL || cn == NULL || domain == NULL ||
         created_by == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid certificate request");
         return XA_INVALID_ARGUMENT;
@@ -1156,7 +1156,7 @@ xa_status xa__store_cert_binding_insert(xa_db *db, int64_t account_id,
     if (rc == SQLITE_OK)
         rc = sqlite3_bind_int64(st, 5, (sqlite3_int64)created_at);
     if (rc != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     status = xa__sqlite_step_done(db, st, err);
@@ -1174,7 +1174,7 @@ xa_status xa__store_cert_binding_delete(xa_db *db, int64_t account_id,
     int rc;
 
     if (deleted != NULL) *deleted = 0;
-    if (db == NULL || db->conn == NULL || cn == NULL || domain == NULL ||
+    if (db == NULL || xa__db_conn(db) == NULL || cn == NULL || domain == NULL ||
         deleted == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid certificate request");
         return XA_INVALID_ARGUMENT;
@@ -1190,12 +1190,12 @@ xa_status xa__store_cert_binding_delete(xa_db *db, int64_t account_id,
     if (rc == SQLITE_OK)
         rc = sqlite3_bind_text(st, 3, domain, -1, SQLITE_TRANSIENT);
     if (rc != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     status = xa__sqlite_step_done(db, st, err);
     if (status == XA_OK)
-        *deleted = sqlite3_changes(db->conn) > 0 ? 1 : 0;
+        *deleted = sqlite3_changes(xa__db_conn(db)) > 0 ? 1 : 0;
 
 done:
     sqlite3_finalize(st);

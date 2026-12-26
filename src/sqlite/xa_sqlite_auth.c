@@ -3,7 +3,7 @@
 #include "../db_internal.h"
 #include "../internal.h"
 #include "../scram.h"
-#include "sqlite3.h"
+#include "xa_sqlite_internal.h"
 #include "xa_sqlite.h"
 #include "xa_sqlite_util.h"
 
@@ -24,7 +24,7 @@ xa_status xa__store_auth_account_by_localpart(xa_db *db, const char *domain,
     if (found != NULL) *found = 0;
     if (account_id != NULL) *account_id = 0;
     if (active != NULL) *active = 0;
-    if (db == NULL || db->conn == NULL || domain == NULL ||
+    if (db == NULL || xa__db_conn(db) == NULL || domain == NULL ||
         localpart == NULL || found == NULL || account_id == NULL ||
         active == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid auth request");
@@ -38,7 +38,7 @@ xa_status xa__store_auth_account_by_localpart(xa_db *db, const char *domain,
     if (rc == SQLITE_OK)
         rc = sqlite3_bind_text(st, 2, localpart, -1, SQLITE_TRANSIENT);
     if (rc != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     rc = sqlite3_step(st);
@@ -47,7 +47,7 @@ xa_status xa__store_auth_account_by_localpart(xa_db *db, const char *domain,
         *account_id = (int64_t)sqlite3_column_int64(st, 0);
         *active = column_is_active(st, 1) ? 1 : 0;
     } else if (rc != SQLITE_DONE) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
     }
 
 done:
@@ -65,7 +65,7 @@ xa_status xa__store_auth_account_by_jid(xa_db *db, const char *jid, int *found,
     if (found != NULL) *found = 0;
     if (account_id != NULL) *account_id = 0;
     if (active != NULL) *active = 0;
-    if (db == NULL || db->conn == NULL || jid == NULL || found == NULL ||
+    if (db == NULL || xa__db_conn(db) == NULL || jid == NULL || found == NULL ||
         account_id == NULL || active == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid auth request");
         return XA_INVALID_ARGUMENT;
@@ -74,7 +74,7 @@ xa_status xa__store_auth_account_by_jid(xa_db *db, const char *jid, int *found,
                          &st, err);
     if (status != XA_OK) return status;
     if (sqlite3_bind_text(st, 1, jid, -1, SQLITE_TRANSIENT) != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     rc = sqlite3_step(st);
@@ -83,7 +83,7 @@ xa_status xa__store_auth_account_by_jid(xa_db *db, const char *jid, int *found,
         *account_id = (int64_t)sqlite3_column_int64(st, 0);
         *active = column_is_active(st, 1) ? 1 : 0;
     } else if (rc != SQLITE_DONE) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
     }
 
 done:
@@ -103,7 +103,7 @@ xa_status xa__store_auth_scram_load(xa_db *db, int64_t account_id,
 
     if (found != NULL) *found = 0;
     if (out != NULL) memset(out, 0, sizeof *out);
-    if (db == NULL || db->conn == NULL || out == NULL || found == NULL ||
+    if (db == NULL || xa__db_conn(db) == NULL || out == NULL || found == NULL ||
         xa__scram_mech_name(mech, &mech_name) != 0 || mech_name == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid scram request");
         return XA_INVALID_ARGUMENT;
@@ -117,7 +117,7 @@ xa_status xa__store_auth_scram_load(xa_db *db, int64_t account_id,
     if (rc == SQLITE_OK)
         rc = sqlite3_bind_text(st, 2, mech_name, -1, SQLITE_STATIC);
     if (rc != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     rc = sqlite3_step(st);
@@ -150,7 +150,7 @@ xa_status xa__store_auth_scram_load(xa_db *db, int64_t account_id,
         out->server_key_len = key_len;
         *found = 1;
     } else if (rc != SQLITE_DONE) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
     }
 
 done:
@@ -166,7 +166,7 @@ xa_status xa__store_auth_cert_binding_exists(xa_db *db, int64_t account_id,
     int rc;
 
     if (exists != NULL) *exists = 0;
-    if (db == NULL || db->conn == NULL || cn == NULL || domain == NULL ||
+    if (db == NULL || xa__db_conn(db) == NULL || cn == NULL || domain == NULL ||
         exists == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid auth request");
         return XA_INVALID_ARGUMENT;
@@ -181,14 +181,14 @@ xa_status xa__store_auth_cert_binding_exists(xa_db *db, int64_t account_id,
     if (rc == SQLITE_OK)
         rc = sqlite3_bind_text(st, 3, domain, -1, SQLITE_TRANSIENT);
     if (rc != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     rc = sqlite3_step(st);
     if (rc == SQLITE_ROW) {
         *exists = 1;
     } else if (rc != SQLITE_DONE) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
     }
 
 done:

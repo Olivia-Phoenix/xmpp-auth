@@ -3,7 +3,7 @@
 
 #include "../db_internal.h"
 #include "../internal.h"
-#include "sqlite3.h"
+#include "xa_sqlite_internal.h"
 #include "xa_sqlite.h"
 #include "xa_sqlite_util.h"
 
@@ -33,7 +33,7 @@ static xa_status load_overlay_entries(xa_db *db, int64_t overlay_id,
         "WHERE overlay_id = ?1 ORDER BY rowid", &st, err);
     if (status != XA_OK) return status;
     if (sqlite3_bind_int64(st, 1, (sqlite3_int64)overlay_id) != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto fail;
     }
 
@@ -41,7 +41,7 @@ static xa_status load_overlay_entries(xa_db *db, int64_t overlay_id,
         rc = sqlite3_step(st);
         if (rc == SQLITE_DONE) break;
         if (rc != SQLITE_ROW) {
-            status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+            status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
             goto fail;
         }
         {
@@ -99,7 +99,7 @@ xa_status xa__store_overlay_find_standing(xa_db *db, int64_t account_id,
 
     if (found != NULL) *found = 0;
     if (overlay_id != NULL) *overlay_id = 0;
-    if (db == NULL || db->conn == NULL || found == NULL ||
+    if (db == NULL || xa__db_conn(db) == NULL || found == NULL ||
         overlay_id == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT,
                    "invalid standing overlay request");
@@ -110,7 +110,7 @@ xa_status xa__store_overlay_find_standing(xa_db *db, int64_t account_id,
         &st, err);
     if (status != XA_OK) return status;
     if (sqlite3_bind_int64(st, 1, (sqlite3_int64)account_id) != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     rc = sqlite3_step(st);
@@ -118,7 +118,7 @@ xa_status xa__store_overlay_find_standing(xa_db *db, int64_t account_id,
         *found = 1;
         *overlay_id = (int64_t)sqlite3_column_int64(st, 0);
     } else if (rc != SQLITE_DONE) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
     }
 
 done:
@@ -131,7 +131,7 @@ xa_status xa__store_overlay_delete_standing(xa_db *db, int64_t account_id,
     sqlite3_stmt *st = NULL;
     xa_status status;
 
-    if (db == NULL || db->conn == NULL) {
+    if (db == NULL || xa__db_conn(db) == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid overlay request");
         return XA_INVALID_ARGUMENT;
     }
@@ -140,7 +140,7 @@ xa_status xa__store_overlay_delete_standing(xa_db *db, int64_t account_id,
         &st, err);
     if (status != XA_OK) return status;
     if (sqlite3_bind_int64(st, 1, (sqlite3_int64)account_id) != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     status = xa__sqlite_step_done(db, st, err);
@@ -168,7 +168,7 @@ static xa_status insert_entry_row(xa_db *db, sqlite3_stmt *entry,
     if (rc == SQLITE_OK)
         rc = sqlite3_bind_text(entry, 5, room, -1, SQLITE_TRANSIENT);
     if (rc != SQLITE_OK)
-        return xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        return xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
     return xa__sqlite_step_done(db, entry, err);
 }
 
@@ -183,7 +183,7 @@ xa_status xa__store_overlay_insert(xa_db *db, int64_t account_id,
     int64_t overlay_id = 0;
 
     if (overlay_id_out != NULL) *overlay_id_out = 0;
-    if (db == NULL || db->conn == NULL || in == NULL ||
+    if (db == NULL || xa__db_conn(db) == NULL || in == NULL ||
         (in->deny_count > 0 && in->deny_grants == NULL) ||
         (in->limit_count > 0 && in->limits == NULL) ||
         (in->room_count > 0 && in->rooms == NULL)) {
@@ -204,12 +204,12 @@ xa_status xa__store_overlay_insert(xa_db *db, int64_t account_id,
     if (rc == SQLITE_OK)
         rc = sqlite3_bind_int(st, 3, in->has_room_allowlist ? 1 : 0);
     if (rc != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     status = xa__sqlite_step_done(db, st, err);
     if (status != XA_OK) goto done;
-    overlay_id = (int64_t)sqlite3_last_insert_rowid(db->conn);
+    overlay_id = (int64_t)sqlite3_last_insert_rowid(xa__db_conn(db));
 
     status = xa__sqlite_prepare(db,
         "INSERT INTO overlay_entries(overlay_id, kind, grant_name, value, "
@@ -248,7 +248,7 @@ xa_status xa__store_overlay_load(xa_db *db, int64_t overlay_id, xa_overlay *out,
 
     if (out != NULL) memset(out, 0, sizeof *out);
     if (found != NULL) *found = 0;
-    if (db == NULL || db->conn == NULL || out == NULL || found == NULL) {
+    if (db == NULL || xa__db_conn(db) == NULL || out == NULL || found == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid overlay request");
         return XA_INVALID_ARGUMENT;
     }
@@ -256,7 +256,7 @@ xa_status xa__store_overlay_load(xa_db *db, int64_t overlay_id, xa_overlay *out,
         "SELECT room_allowlist_active FROM overlays WHERE id = ?1", &st, err);
     if (status != XA_OK) return status;
     if (sqlite3_bind_int64(st, 1, (sqlite3_int64)overlay_id) != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     rc = sqlite3_step(st);
@@ -270,7 +270,7 @@ xa_status xa__store_overlay_load(xa_db *db, int64_t overlay_id, xa_overlay *out,
         return status;
     }
     if (rc != SQLITE_DONE)
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
 
 done:
     sqlite3_finalize(st);
@@ -286,7 +286,7 @@ xa_status xa__store_sanction_insert(xa_db *db, int64_t account_id,
     int rc;
 
     if (id_out != NULL) *id_out = 0;
-    if (db == NULL || db->conn == NULL || issued_by == NULL ||
+    if (db == NULL || xa__db_conn(db) == NULL || issued_by == NULL ||
         reason == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid sanction request");
         return XA_INVALID_ARGUMENT;
@@ -305,12 +305,12 @@ xa_status xa__store_sanction_insert(xa_db *db, int64_t account_id,
     if (rc == SQLITE_OK)
         rc = sqlite3_bind_int64(st, 5, (sqlite3_int64)expires_at);
     if (rc != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     status = xa__sqlite_step_done(db, st, err);
     if (status == XA_OK && id_out != NULL)
-        *id_out = (int64_t)sqlite3_last_insert_rowid(db->conn);
+        *id_out = (int64_t)sqlite3_last_insert_rowid(xa__db_conn(db));
 
 done:
     sqlite3_finalize(st);
@@ -328,7 +328,7 @@ xa_status xa__store_sanction_get(xa_db *db, int64_t sanction_id, int *found,
     if (account_id != NULL) *account_id = 0;
     if (account_jid != NULL) *account_jid = NULL;
     if (lifted != NULL) *lifted = 0;
-    if (db == NULL || db->conn == NULL || found == NULL ||
+    if (db == NULL || xa__db_conn(db) == NULL || found == NULL ||
         account_id == NULL || account_jid == NULL || lifted == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid sanction request");
         return XA_INVALID_ARGUMENT;
@@ -338,7 +338,7 @@ xa_status xa__store_sanction_get(xa_db *db, int64_t sanction_id, int *found,
         "JOIN accounts a ON a.id = s.account_id WHERE s.id = ?1", &st, err);
     if (status != XA_OK) return status;
     if (sqlite3_bind_int64(st, 1, (sqlite3_int64)sanction_id) != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     rc = sqlite3_step(st);
@@ -355,7 +355,7 @@ xa_status xa__store_sanction_get(xa_db *db, int64_t sanction_id, int *found,
         *lifted = sqlite3_column_type(st, 2) != SQLITE_NULL ? 1 : 0;
         *found = 1;
     } else if (rc != SQLITE_DONE) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
     }
 
 done:
@@ -370,7 +370,7 @@ xa_status xa__store_sanction_mark_lifted(xa_db *db, int64_t sanction_id,
     xa_status status;
     int rc;
 
-    if (db == NULL || db->conn == NULL || lifted_by == NULL) {
+    if (db == NULL || xa__db_conn(db) == NULL || lifted_by == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid sanction request");
         return XA_INVALID_ARGUMENT;
     }
@@ -384,11 +384,11 @@ xa_status xa__store_sanction_mark_lifted(xa_db *db, int64_t sanction_id,
     if (rc == SQLITE_OK)
         rc = sqlite3_bind_text(st, 3, lifted_by, -1, SQLITE_TRANSIENT);
     if (rc != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     status = xa__sqlite_step_done(db, st, err);
-    if (status == XA_OK && sqlite3_changes(db->conn) != 1) {
+    if (status == XA_OK && sqlite3_changes(xa__db_conn(db)) != 1) {
         xa__seterr(err, XA_CONFLICT, "sanction is already lifted");
         status = XA_CONFLICT;
     }
@@ -411,7 +411,7 @@ xa_status xa__store_sanction_list(xa_db *db, int64_t account_id_or_zero,
 
     if (out != NULL) *out = NULL;
     if (count != NULL) *count = 0;
-    if (db == NULL || db->conn == NULL || out == NULL || count == NULL) {
+    if (db == NULL || xa__db_conn(db) == NULL || out == NULL || count == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid sanction request");
         return XA_INVALID_ARGUMENT;
     }
@@ -428,7 +428,7 @@ xa_status xa__store_sanction_list(xa_db *db, int64_t account_id_or_zero,
     if (rc == SQLITE_OK)
         rc = sqlite3_bind_int64(st, 3, (sqlite3_int64)now_ms);
     if (rc != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto fail;
     }
     status = xa__sqlite_prepare(db,
@@ -445,7 +445,7 @@ xa_status xa__store_sanction_list(xa_db *db, int64_t account_id_or_zero,
         rc = sqlite3_step(st);
         if (rc == SQLITE_DONE) break;
         if (rc != SQLITE_ROW) {
-            status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+            status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
             goto fail;
         }
         memset(&entry, 0, sizeof entry);
@@ -489,7 +489,7 @@ xa_status xa__store_sanction_list(xa_db *db, int64_t account_id_or_zero,
             sqlite3_reset(sel_overlay);
             sqlite3_clear_bindings(sel_overlay);
             xa_sanction_free(&entry);
-            status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+            status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
             goto fail;
         }
         if (overlay_id != 0) {

@@ -378,6 +378,9 @@ static int check_store_permissions(void) {
 static int check_symlink_refused(void) {
     char target[512];
     char link[512];
+    char dir_target[512];
+    char dir_link[512];
+    char nested[700];
     xa_db *db = NULL;
     xa_error err;
 
@@ -395,6 +398,25 @@ static int check_symlink_refused(void) {
     T_ASSERT(err.code == XA_UNAVAILABLE);
     remove(link);
     remove_db_files(target);
+
+    /* A symlinked parent directory is refused too. */
+    xa_test_path("store_open_symlink_dir_target", dir_target,
+                 sizeof dir_target);
+    xa_test_path("store_open_symlink_dir_link", dir_link, sizeof dir_link);
+    remove(dir_link);
+    snprintf(nested, sizeof nested, "%s/db", dir_target);
+    remove(nested);
+    (void)rmdir(dir_target);
+    T_ASSERT(mkdir(dir_target, 0700) == 0);
+    T_ASSERT(symlink(dir_target, dir_link) == 0);
+    snprintf(nested, sizeof nested, "%s/db", dir_link);
+    db = NULL;
+    xa_error_clear(&err);
+    T_ASSERT(xa_sqlite_open(nested, &db, &err) == XA_UNAVAILABLE);
+    T_ASSERT(db == NULL);
+    T_ASSERT(err.code == XA_UNAVAILABLE);
+    remove(dir_link);
+    T_ASSERT(rmdir(dir_target) == 0);
     return 0;
 }
 #endif

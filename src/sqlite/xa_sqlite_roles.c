@@ -3,7 +3,7 @@
 
 #include "../db_internal.h"
 #include "../internal.h"
-#include "sqlite3.h"
+#include "xa_sqlite_internal.h"
 #include "xa_sqlite.h"
 #include "xa_sqlite_util.h"
 
@@ -13,7 +13,7 @@ xa_status xa__store_role_insert(xa_db *db, const char *name, int64_t *id_out,
     xa_status status;
 
     if (id_out != NULL) *id_out = 0;
-    if (db == NULL || db->conn == NULL || name == NULL || id_out == NULL) {
+    if (db == NULL || xa__db_conn(db) == NULL || name == NULL || id_out == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid role request");
         return XA_INVALID_ARGUMENT;
     }
@@ -21,12 +21,12 @@ xa_status xa__store_role_insert(xa_db *db, const char *name, int64_t *id_out,
         "INSERT INTO roles(name, builtin) VALUES(?1, 0)", &st, err);
     if (status != XA_OK) return status;
     if (sqlite3_bind_text(st, 1, name, -1, SQLITE_TRANSIENT) != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     status = xa__sqlite_step_done(db, st, err);
     if (status == XA_OK)
-        *id_out = (int64_t)sqlite3_last_insert_rowid(db->conn);
+        *id_out = (int64_t)sqlite3_last_insert_rowid(xa__db_conn(db));
 
 done:
     sqlite3_finalize(st);
@@ -42,7 +42,7 @@ xa_status xa__store_role_info(xa_db *db, const char *name, int *found,
     if (found != NULL) *found = 0;
     if (id_out != NULL) *id_out = 0;
     if (builtin_out != NULL) *builtin_out = 0;
-    if (db == NULL || db->conn == NULL || name == NULL ||
+    if (db == NULL || xa__db_conn(db) == NULL || name == NULL ||
         found == NULL || id_out == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid role request");
         return XA_INVALID_ARGUMENT;
@@ -51,7 +51,7 @@ xa_status xa__store_role_info(xa_db *db, const char *name, int *found,
                          &st, err);
     if (status != XA_OK) return status;
     if (sqlite3_bind_text(st, 1, name, -1, SQLITE_TRANSIENT) != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     rc = sqlite3_step(st);
@@ -61,7 +61,7 @@ xa_status xa__store_role_info(xa_db *db, const char *name, int *found,
         if (builtin_out != NULL)
             *builtin_out = sqlite3_column_int(st, 1) != 0 ? 1 : 0;
     } else if (rc != SQLITE_DONE) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
     }
 
 done:
@@ -97,7 +97,7 @@ static xa_status load_role_grants(xa_db *db, int64_t role_id,
         "ORDER BY rg.grant_name, COALESCE(r.name, '')", &st, err);
     if (status != XA_OK) return status;
     if (sqlite3_bind_int64(st, 1, (sqlite3_int64)role_id) != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto fail;
     }
 
@@ -105,7 +105,7 @@ static xa_status load_role_grants(xa_db *db, int64_t role_id,
         rc = sqlite3_step(st);
         if (rc == SQLITE_DONE) break;
         if (rc != SQLITE_ROW) {
-            status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+            status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
             goto fail;
         }
         if (n == cap) {
@@ -170,7 +170,7 @@ xa_status xa__store_role_get(xa_db *db, const char *name, xa_role *out,
 
     if (found != NULL) *found = 0;
     if (out != NULL) memset(out, 0, sizeof *out);
-    if (db == NULL || db->conn == NULL || name == NULL || out == NULL ||
+    if (db == NULL || xa__db_conn(db) == NULL || name == NULL || out == NULL ||
         found == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid role request");
         return XA_INVALID_ARGUMENT;
@@ -179,7 +179,7 @@ xa_status xa__store_role_get(xa_db *db, const char *name, xa_role *out,
                          &st, err);
     if (status != XA_OK) return status;
     if (sqlite3_bind_text(st, 1, name, -1, SQLITE_TRANSIENT) != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     rc = sqlite3_step(st);
@@ -196,7 +196,7 @@ xa_status xa__store_role_get(xa_db *db, const char *name, xa_role *out,
         status = XA_OK;
         goto done;
     } else {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
 
@@ -226,7 +226,7 @@ xa_status xa__store_role_list(xa_db *db, xa_role **out, size_t *count,
 
     if (out != NULL) *out = NULL;
     if (count != NULL) *count = 0;
-    if (db == NULL || db->conn == NULL || out == NULL || count == NULL) {
+    if (db == NULL || xa__db_conn(db) == NULL || out == NULL || count == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid role request");
         return XA_INVALID_ARGUMENT;
     }
@@ -242,7 +242,7 @@ xa_status xa__store_role_list(xa_db *db, xa_role **out, size_t *count,
         rc = sqlite3_step(st);
         if (rc == SQLITE_DONE) break;
         if (rc != SQLITE_ROW) {
-            status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+            status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
             goto fail;
         }
         memset(&role, 0, sizeof role);
@@ -289,7 +289,7 @@ xa_status xa__store_role_grants_replace(xa_db *db, int64_t role_id,
     xa_status status;
     int rc;
 
-    if (db == NULL || db->conn == NULL || (count > 0 && rows == NULL)) {
+    if (db == NULL || xa__db_conn(db) == NULL || (count > 0 && rows == NULL)) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid role grant request");
         return XA_INVALID_ARGUMENT;
     }
@@ -297,7 +297,7 @@ xa_status xa__store_role_grants_replace(xa_db *db, int64_t role_id,
         "DELETE FROM role_grants WHERE role_id = ?1", &st, err);
     if (status != XA_OK) return status;
     if (sqlite3_bind_int64(st, 1, (sqlite3_int64)role_id) != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     status = xa__sqlite_step_done(db, st, err);
@@ -325,7 +325,7 @@ xa_status xa__store_role_grants_replace(xa_db *db, int64_t role_id,
                 rc = sqlite3_bind_null(st, 4);
         }
         if (rc != SQLITE_OK) {
-            status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+            status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
             goto done;
         }
         status = xa__sqlite_step_done(db, st, err);
@@ -344,21 +344,21 @@ static xa_status role_exists_query(xa_db *db, const char *sql, int64_t key,
     int rc;
 
     if (exists != NULL) *exists = 0;
-    if (db == NULL || db->conn == NULL || exists == NULL) {
+    if (db == NULL || xa__db_conn(db) == NULL || exists == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid role request");
         return XA_INVALID_ARGUMENT;
     }
     status = xa__sqlite_prepare(db, sql, &st, err);
     if (status != XA_OK) return status;
     if (sqlite3_bind_int64(st, 1, (sqlite3_int64)key) != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     rc = sqlite3_step(st);
     if (rc == SQLITE_ROW) {
         *exists = sqlite3_column_int(st, 0) != 0 ? 1 : 0;
     } else {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
     }
 
 done:
@@ -387,7 +387,7 @@ xa_status xa__store_role_is_default(xa_db *db, const char *name,
     int rc;
 
     if (is_default != NULL) *is_default = 0;
-    if (db == NULL || db->conn == NULL || name == NULL || is_default == NULL) {
+    if (db == NULL || xa__db_conn(db) == NULL || name == NULL || is_default == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid role request");
         return XA_INVALID_ARGUMENT;
     }
@@ -396,14 +396,14 @@ xa_status xa__store_role_is_default(xa_db *db, const char *name,
         "'registration.default_role' AND value = ?1)", &st, err);
     if (status != XA_OK) return status;
     if (sqlite3_bind_text(st, 1, name, -1, SQLITE_TRANSIENT) != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     rc = sqlite3_step(st);
     if (rc == SQLITE_ROW) {
         *is_default = sqlite3_column_int(st, 0) != 0 ? 1 : 0;
     } else {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
     }
 
 done:
@@ -419,7 +419,7 @@ xa_status xa__store_role_has_pending_invites(xa_db *db, int64_t role_id,
     int rc;
 
     if (exists != NULL) *exists = 0;
-    if (db == NULL || db->conn == NULL || exists == NULL) {
+    if (db == NULL || xa__db_conn(db) == NULL || exists == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid role request");
         return XA_INVALID_ARGUMENT;
     }
@@ -432,14 +432,14 @@ xa_status xa__store_role_has_pending_invites(xa_db *db, int64_t role_id,
     if (rc == SQLITE_OK)
         rc = sqlite3_bind_int64(st, 2, (sqlite3_int64)now_ms);
     if (rc != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     rc = sqlite3_step(st);
     if (rc == SQLITE_ROW) {
         *exists = sqlite3_column_int(st, 0) != 0 ? 1 : 0;
     } else {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
     }
 
 done:
@@ -452,7 +452,7 @@ xa_status xa__store_role_clear_invite_refs(xa_db *db, int64_t role_id,
     sqlite3_stmt *st = NULL;
     xa_status status;
 
-    if (db == NULL || db->conn == NULL) {
+    if (db == NULL || xa__db_conn(db) == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid role request");
         return XA_INVALID_ARGUMENT;
     }
@@ -460,7 +460,7 @@ xa_status xa__store_role_clear_invite_refs(xa_db *db, int64_t role_id,
         "UPDATE invitations SET role_id = NULL WHERE role_id = ?1", &st, err);
     if (status != XA_OK) return status;
     if (sqlite3_bind_int64(st, 1, (sqlite3_int64)role_id) != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     status = xa__sqlite_step_done(db, st, err);
@@ -474,18 +474,18 @@ xa_status xa__store_role_delete_row(xa_db *db, int64_t role_id, xa_error *err) {
     sqlite3_stmt *st = NULL;
     xa_status status;
 
-    if (db == NULL || db->conn == NULL) {
+    if (db == NULL || xa__db_conn(db) == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid role request");
         return XA_INVALID_ARGUMENT;
     }
     status = xa__sqlite_prepare(db, "DELETE FROM roles WHERE id = ?1", &st, err);
     if (status != XA_OK) return status;
     if (sqlite3_bind_int64(st, 1, (sqlite3_int64)role_id) != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     status = xa__sqlite_step_done(db, st, err);
-    if (status == XA_OK && sqlite3_changes(db->conn) != 1) {
+    if (status == XA_OK && sqlite3_changes(xa__db_conn(db)) != 1) {
         xa__seterr(err, XA_NOT_FOUND, "unknown role");
         status = XA_NOT_FOUND;
     }
@@ -501,7 +501,7 @@ xa_status xa__store_role_unassign_row(xa_db *db, int64_t account_id,
     xa_status status;
     int rc;
 
-    if (db == NULL || db->conn == NULL) {
+    if (db == NULL || xa__db_conn(db) == NULL) {
         xa__seterr(err, XA_INVALID_ARGUMENT, "invalid role request");
         return XA_INVALID_ARGUMENT;
     }
@@ -513,11 +513,11 @@ xa_status xa__store_role_unassign_row(xa_db *db, int64_t account_id,
     if (rc == SQLITE_OK)
         rc = sqlite3_bind_int64(st, 2, (sqlite3_int64)role_id);
     if (rc != SQLITE_OK) {
-        status = xa__sqlite_err(db->conn, XA_UNAVAILABLE, err);
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
         goto done;
     }
     status = xa__sqlite_step_done(db, st, err);
-    if (status == XA_OK && sqlite3_changes(db->conn) == 0) {
+    if (status == XA_OK && sqlite3_changes(xa__db_conn(db)) == 0) {
         xa__seterr(err, XA_NOT_FOUND, "role assignment not found");
         status = XA_NOT_FOUND;
     }
