@@ -18,6 +18,7 @@
 #include "test_util.h"
 #include "xmpp_auth.h"
 #include "xmpp_auth_sqlite.h"
+#include "xmpp_platform.h"
 
 static int exec_sql(sqlite3 *conn, const char *sql) {
     char *msg = NULL;
@@ -185,7 +186,7 @@ static int check_tx_helpers(const char *path, xa_db *db) {
     char text[128];
 
     xa_error_clear(&err);
-    xa_mutex_lock(&db->mu);
+    xp_mutex_lock(&db->mu);
     T_ASSERT(xa__tx_begin(db, &err) == XA_OK);
     T_ASSERT(xa__bump_version(db, &err) == XA_OK);
     T_ASSERT(xa__audit(db, 1700000000123LL, "alice@example.test",
@@ -204,7 +205,7 @@ static int check_tx_helpers(const char *path, xa_db *db) {
     T_ASSERT(xa__audit(db, 1700000000789LL, "alice@example.test",
                        "setting.set", "", NULL, NULL, &err) == XA_OK);
     T_ASSERT(xa__tx_commit(db, &err) == XA_OK);
-    xa_mutex_unlock(&db->mu);
+    xp_mutex_unlock(&db->mu);
 
     T_ASSERT(raw_open(path, &conn) == 0);
     T_ASSERT(query_int(conn,
@@ -479,15 +480,15 @@ static unsigned XA_THREAD_CALL thread_fn(void *arg) {
 }
 
 static int check_sync(void) {
-    xa_mutex mu;
+    xp_mutex mu;
     xa_refcount refs;
     xa_thread thread;
     int value = 0;
 
-    xa_mutex_init(&mu);
-    xa_mutex_lock(&mu);
-    xa_mutex_unlock(&mu);
-    xa_mutex_destroy(&mu);
+    xp_mutex_init(&mu);
+    xp_mutex_lock(&mu);
+    xp_mutex_unlock(&mu);
+    xp_mutex_destroy(&mu);
 
     xa_ref_init(&refs, 1);
     T_ASSERT(xa_ref_inc(&refs) == 2);

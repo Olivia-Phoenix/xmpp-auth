@@ -8,6 +8,7 @@
 #include "token.h"
 #include "xmpp_auth.h"
 #include "xmpp_auth_sqlite.h"
+#include "xmpp_platform.h"
 
 #define COUNT_OF(a) (sizeof(a) / sizeof((a)[0]))
 
@@ -652,7 +653,7 @@ static int case_redeem(void) {
 }
 
 typedef struct {
-    xa_mutex *gate;
+    xp_mutex *gate;
     xa_db *db;
     const char *token;
     const char *localpart;
@@ -664,8 +665,8 @@ static unsigned XA_THREAD_CALL redeem_thread(void *param) {
     redeem_job *job = (redeem_job *)param;
     xa_error err;
 
-    xa_mutex_lock(job->gate);
-    xa_mutex_unlock(job->gate);
+    xp_mutex_lock(job->gate);
+    xp_mutex_unlock(job->gate);
     xa_error_clear(&err);
     job->status = xa_invitation_redeem(job->db, job->token, job->localpart,
                                        "pw", job->now_ms, &err);
@@ -691,7 +692,7 @@ static int case_concurrent_redeem(void) {
         char lp1[32];
         char lp2[32];
         char sql[256];
-        xa_mutex gate;
+        xp_mutex gate;
         xa_thread t1, t2;
         redeem_job job1, job2;
         int64_t now = 6000 + (int64_t)round * 100;
@@ -704,8 +705,8 @@ static int case_concurrent_redeem(void) {
                                      &err) == XA_OK);
         version = xa_fx_int(path, "SELECT version FROM policy_version");
 
-        xa_mutex_init(&gate);
-        xa_mutex_lock(&gate);
+        xp_mutex_init(&gate);
+        xp_mutex_lock(&gate);
         memset(&job1, 0, sizeof job1);
         memset(&job2, 0, sizeof job2);
         job1.gate = &gate;
@@ -722,10 +723,10 @@ static int case_concurrent_redeem(void) {
         job2.status = XA_UNAVAILABLE;
         T_ASSERT(xa_thread_start(&t1, redeem_thread, &job1) == 0);
         T_ASSERT(xa_thread_start(&t2, redeem_thread, &job2) == 0);
-        xa_mutex_unlock(&gate);
+        xp_mutex_unlock(&gate);
         xa_thread_join(&t1);
         xa_thread_join(&t2);
-        xa_mutex_destroy(&gate);
+        xp_mutex_destroy(&gate);
 
         T_ASSERT((job1.status == XA_OK && job2.status == XA_ALREADY_USED) ||
                  (job2.status == XA_OK && job1.status == XA_ALREADY_USED));

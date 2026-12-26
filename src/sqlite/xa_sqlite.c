@@ -267,7 +267,7 @@ xa_status xa_sqlite_open(const char *path, xa_db **out, xa_error *err) {
         xa__seterr(err, XA_NO_MEMORY, "out of memory");
         return XA_NO_MEMORY;
     }
-    xa_mutex_init(&db->mu);
+    xp_mutex_init(&db->mu);
 
     {
         xs_status xs = xs_open(path, &db->shared, &xerr);
@@ -310,7 +310,7 @@ fail:
         xs_close(db->shared);
         db->shared = NULL;
     }
-    xa_mutex_destroy(&db->mu);
+    xp_mutex_destroy(&db->mu);
     free(db);
     return st;
 }
@@ -324,7 +324,7 @@ void xa_close(xa_db *db) {
         xs_close(db->shared);
         db->shared = NULL;
     }
-    xa_mutex_destroy(&db->mu);
+    xp_mutex_destroy(&db->mu);
     free(db);
 }
 
@@ -367,11 +367,11 @@ xa_status xa__tx_begin(xa_db *db, xa_error *err) {
 }
 
 void xa__db_lock(xa_db *db) {
-    if (db != NULL) xa_mutex_lock(&db->mu);
+    if (db != NULL) xp_mutex_lock(&db->mu);
 }
 
 void xa__db_unlock(xa_db *db) {
-    if (db != NULL) xa_mutex_unlock(&db->mu);
+    if (db != NULL) xp_mutex_unlock(&db->mu);
 }
 
 xa_status xa__tx_begin_read(xa_db *db, xa_error *err) {

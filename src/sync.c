@@ -18,22 +18,6 @@ typedef struct {
 
 #ifdef _WIN32
 
-void xa_mutex_init(xa_mutex *m) {
-    InitializeSRWLock(m);
-}
-
-void xa_mutex_lock(xa_mutex *m) {
-    AcquireSRWLockExclusive(m);
-}
-
-void xa_mutex_unlock(xa_mutex *m) {
-    ReleaseSRWLockExclusive(m);
-}
-
-void xa_mutex_destroy(xa_mutex *m) {
-    (void)m;
-}
-
 void xa_sleep_ms(unsigned ms) {
     Sleep(ms);
 }
@@ -84,22 +68,6 @@ void xa_thread_join(xa_thread *t) {
 }
 
 #else
-
-void xa_mutex_init(xa_mutex *m) {
-    (void)pthread_mutex_init(m, NULL);
-}
-
-void xa_mutex_lock(xa_mutex *m) {
-    (void)pthread_mutex_lock(m);
-}
-
-void xa_mutex_unlock(xa_mutex *m) {
-    (void)pthread_mutex_unlock(m);
-}
-
-void xa_mutex_destroy(xa_mutex *m) {
-    (void)pthread_mutex_destroy(m);
-}
 
 void xa_sleep_ms(unsigned ms) {
     struct timespec ts;

@@ -11,19 +11,12 @@
 #endif
 
 #ifdef _WIN32
-typedef SRWLOCK xa_mutex;
 #define XA_THREAD_CALL __stdcall
 typedef HANDLE xa_thread;
 #else
-typedef pthread_mutex_t xa_mutex;
 #define XA_THREAD_CALL
 typedef pthread_t xa_thread;
 #endif
-
-void xa_mutex_init(xa_mutex *m);
-void xa_mutex_lock(xa_mutex *m);
-void xa_mutex_unlock(xa_mutex *m);
-void xa_mutex_destroy(xa_mutex *m);
 
 /* Sleeps for the given number of milliseconds (>= 0). */
 void xa_sleep_ms(unsigned ms);

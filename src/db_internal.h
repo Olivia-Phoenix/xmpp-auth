@@ -4,13 +4,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "sync.h"
+#include "xmpp_platform.h"
 
 struct xs_db;
 
 struct xa_db {
     struct xs_db *shared;
-    xa_mutex mu;
+    xp_mutex mu;
     void *cache_table;
     int64_t cache_version;
 };

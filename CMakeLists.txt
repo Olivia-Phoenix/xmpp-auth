@@ -31,6 +31,12 @@ if(NOT TARGET op_hashtable)
     set(OH_BUILD_TESTS OFF)
     add_subdirectory("${OP_HASHTABLE_DIR}" "${CMAKE_BINARY_DIR}/op_hashtable")
 endif()
+set(XMPP_PLATFORM_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../xmpp-platform"
+    CACHE PATH "Path to the xmpp-platform source tree")
+if(NOT TARGET xmpp_platform)
+    set(XP_BUILD_TESTS OFF)
+    add_subdirectory("${XMPP_PLATFORM_DIR}" "${CMAKE_BINARY_DIR}/xmpp-platform")
+endif()
 
 function(xa_enable_warnings target)
     if(XA_WARNINGS)
@@ -85,7 +91,7 @@ target_include_directories(xmpp_auth PUBLIC
     $<INSTALL_INTERFACE:include>)
 target_include_directories(xmpp_auth PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(xmpp_auth PRIVATE xmpp_sqlite xmpp_i18n xmpp_crypto op_hashtable)
+target_link_libraries(xmpp_auth PRIVATE xmpp_sqlite xmpp_i18n xmpp_crypto op_hashtable xmpp_platform)
 if(NOT WIN32)
     target_link_libraries(xmpp_auth PRIVATE Threads::Threads)
 endif()
@@ -104,7 +110,7 @@ if(XA_BUILD_TESTS)
     add_test(NAME xa_catalogue COMMAND test_catalogue)
 
     add_executable(test_store_open tests/test_store_open.c tests/test_util.c)
-    target_link_libraries(test_store_open PRIVATE xmpp_auth xmpp_sqlite)
+    target_link_libraries(test_store_open PRIVATE xmpp_auth xmpp_sqlite xmpp_platform)
     target_include_directories(test_store_open PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/tests
         ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -189,7 +195,7 @@ if(XA_BUILD_TESTS)
 
     add_executable(test_invitations
         tests/test_invitations.c tests/test_util.c tests/fixture.c)
-    target_link_libraries(test_invitations PRIVATE xmpp_auth xmpp_sqlite)
+    target_link_libraries(test_invitations PRIVATE xmpp_auth xmpp_sqlite xmpp_platform)
     target_include_directories(test_invitations PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/tests
         ${CMAKE_CURRENT_SOURCE_DIR}/src)
