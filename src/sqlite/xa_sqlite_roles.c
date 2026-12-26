@@ -108,17 +108,11 @@ static xa_status load_role_grants(xa_db *db, int64_t role_id,
             status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
             goto fail;
         }
-        if (n == cap) {
-            size_t next_cap = cap == 0 ? 8 : cap * 2;
-            xa_grant_row_owned *grown = (xa_grant_row_owned *)realloc(
-                rows, next_cap * sizeof *grown);
-            if (grown == NULL) {
-                xa__seterr(err, XA_NO_MEMORY, "out of memory");
-                status = XA_NO_MEMORY;
-                goto fail;
-            }
-            rows = grown;
-            cap = next_cap;
+        if (n == cap &&
+            xa__grow_array((void **)&rows, &cap, n + 1, sizeof *rows) != 0) {
+            xa__seterr(err, XA_NO_MEMORY, "out of memory");
+            status = XA_NO_MEMORY;
+            goto fail;
         }
         memset(&rows[n], 0, sizeof rows[n]);
         rows[n].grant = xa__sqlite_dup_column(st, 0);

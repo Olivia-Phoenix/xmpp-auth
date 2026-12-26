@@ -1,3 +1,5 @@
+#include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "internal.h"
@@ -40,4 +42,23 @@ int xa__parse_int64_digits(const char *text, int64_t *out) {
     }
     *out = (int64_t)value;
     return 1;
+}
+
+int xa__grow_array(void **items, size_t *cap, size_t need, size_t elem_size) {
+    size_t next;
+    void *grown;
+
+    if (items == NULL || cap == NULL || elem_size == 0) return -1;
+    if (need <= *cap) return 0;
+    next = *cap == 0 ? 8 : *cap;
+    while (next < need) {
+        if (next > SIZE_MAX / 2) return -1;
+        next *= 2;
+    }
+    if (next > SIZE_MAX / elem_size) return -1;
+    grown = realloc(*items, next * elem_size);
+    if (grown == NULL) return -1;
+    *items = grown;
+    *cap = next;
+    return 0;
 }

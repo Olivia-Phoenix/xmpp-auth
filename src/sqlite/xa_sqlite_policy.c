@@ -173,17 +173,11 @@ xa_status xa__store_policy_grants(xa_db *db, int64_t account_id,
             status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
             goto done;
         }
-        if (n == cap) {
-            size_t next_cap = cap == 0 ? 8 : cap * 2;
-            xa__store_grant_row *grown = (xa__store_grant_row *)realloc(
-                rows, next_cap * sizeof *grown);
-            if (grown == NULL) {
-                xa__seterr(err, XA_NO_MEMORY, "out of memory");
-                status = XA_NO_MEMORY;
-                goto done;
-            }
-            rows = grown;
-            cap = next_cap;
+        if (n == cap &&
+            xa__grow_array((void **)&rows, &cap, n + 1, sizeof *rows) != 0) {
+            xa__seterr(err, XA_NO_MEMORY, "out of memory");
+            status = XA_NO_MEMORY;
+            goto done;
         }
         memset(&row, 0, sizeof row);
         row.grant = xa__sqlite_dup_column(st, 0);
