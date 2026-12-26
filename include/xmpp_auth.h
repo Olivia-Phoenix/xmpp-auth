@@ -398,6 +398,11 @@ xa_status xa_auth_external_check(xa_db *db, const char *authzid,
                                  xa_error *err);
 xa_status xa_auth_bind_check(xa_db *db, const char *bare_jid, int *allowed,
                              xa_error *err);
+/* Read-only readiness probe; needs no actor and changes no state. Clears err
+ * on success (even when *has_admin is 0). Returns XA_INVALID_ARGUMENT when
+ * db or has_admin is NULL. Sets *has_admin to 1 iff at least one account has
+ * admin = 1 and state = 'active', else 0. */
+xa_status xa_has_active_admin(xa_db *db, int *has_admin, xa_error *err);
 xa_status xa_audit_query(xa_db *db, const char *actor, int64_t after_id,
                          size_t limit, int64_t now_ms,
                          xa_audit_entry **out, size_t *count, xa_error *err);

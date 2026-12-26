@@ -806,6 +806,62 @@ static int case_cert_bindings(void) {
     return 0;
 }
 
+static int case_has_active_admin(void) {
+    char path[512];
+    xa_db *db = NULL;
+    xa_error err;
+    int has_admin = -1;
+
+    /* Freshly opened store has no accounts, so no active admin. */
+    T_ASSERT(fresh_db("accounts_active_admin", path, sizeof path, &db) == XA_OK);
+    err.code = XA_UNAVAILABLE;
+    err.detail[0] = 'x';
+    T_ASSERT(xa_has_active_admin(db, &has_admin, &err) == XA_OK);
+    T_ASSERT(has_admin == 0);
+    T_ASSERT(err.code == XA_OK);
+    T_ASSERT(err.detail[0] == '\0');
+
+    /* db and has_admin are both required. */
+    T_ASSERT(xa_has_active_admin(NULL, &has_admin, &err) == XA_INVALID_ARGUMENT);
+    T_ASSERT(err.code == XA_INVALID_ARGUMENT);
+    T_ASSERT(err.detail[0] != '\0');
+    T_ASSERT(xa_has_active_admin(db, NULL, &err) == XA_INVALID_ARGUMENT);
+    T_ASSERT(err.code == XA_INVALID_ARGUMENT);
+    T_ASSERT(err.detail[0] != '\0');
+    T_ASSERT(xa_has_active_admin(NULL, NULL, NULL) == XA_INVALID_ARGUMENT);
+
+    /* Bootstrap creates an active admin; success clears a prior error. */
+    xa_error_clear(&err);
+    T_ASSERT(xa_bootstrap(db, "admin@d.example", "pw", 100, &err) == XA_OK);
+    has_admin = -1;
+    T_ASSERT(xa_has_active_admin(db, &has_admin, &err) == XA_OK);
+    T_ASSERT(has_admin == 1);
+    T_ASSERT(err.code == XA_OK);
+    T_ASSERT(err.detail[0] == '\0');
+
+    /* Only admin = 1 AND state = 'active' counts. */
+    T_ASSERT(xa_account_create(db, "admin@d.example", "bob@d.example", NULL, "pw",
+                               110, &err) == XA_OK);
+    T_ASSERT(xa_has_active_admin(db, &has_admin, &err) == XA_OK);
+    T_ASSERT(has_admin == 1);
+    T_ASSERT(err.code == XA_OK);
+    xa_fx_exec(path,
+        "UPDATE accounts SET state='disabled' WHERE jid='admin@d.example';");
+    has_admin = -1;
+    T_ASSERT(xa_has_active_admin(db, &has_admin, &err) == XA_OK);
+    T_ASSERT(has_admin == 0);
+    T_ASSERT(err.code == XA_OK);
+    xa_fx_exec(path,
+        "UPDATE accounts SET state='active', admin=0 WHERE jid='admin@d.example';");
+    has_admin = -1;
+    T_ASSERT(xa_has_active_admin(db, &has_admin, &err) == XA_OK);
+    T_ASSERT(has_admin == 0);
+    T_ASSERT(err.code == XA_OK);
+
+    xa_close(db);
+    return 0;
+}
+
 int main(void) {
     T_ASSERT(case_create_and_scram() == 0);
     T_ASSERT(case_list() == 0);
@@ -815,5 +871,6 @@ int main(void) {
     T_ASSERT(case_ceiling() == 0);
     T_ASSERT(case_ceiling_overlay() == 0);
     T_ASSERT(case_cert_bindings() == 0);
+    T_ASSERT(case_has_active_admin() == 0);
     return 0;
 }

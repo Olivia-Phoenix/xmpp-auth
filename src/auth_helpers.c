@@ -175,3 +175,30 @@ xa_status xa_auth_bind_check(xa_db *db, const char *bare_jid, int *allowed,
     xa__db_unlock(db);
     return status;
 }
+
+xa_status xa_has_active_admin(xa_db *db, int *has_admin, xa_error *err) {
+    xa_status status;
+
+    if (err != NULL) xa_error_clear(err);
+    if (has_admin != NULL) *has_admin = 0;
+    if (db == NULL || has_admin == NULL) {
+        xa__seterr(err, XA_INVALID_ARGUMENT,
+                   "database and has_admin are required");
+        return XA_INVALID_ARGUMENT;
+    }
+
+    xa__db_lock(db);
+    status = xa__tx_begin_read(db, err);
+    if (status == XA_OK) {
+        status = xa__store_has_active_admin(db, has_admin, err);
+        if (status == XA_OK) {
+            status = xa__tx_commit(db, err);
+            if (status != XA_OK) *has_admin = 0;
+        } else {
+            *has_admin = 0;
+            xa__tx_rollback(db);
+        }
+    }
+    xa__db_unlock(db);
+    return status;
+}

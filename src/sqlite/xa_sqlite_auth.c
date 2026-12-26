@@ -195,3 +195,28 @@ done:
     sqlite3_finalize(st);
     return status;
 }
+
+xa_status xa__store_has_active_admin(xa_db *db, int *has_admin,
+                                     xa_error *err) {
+    sqlite3_stmt *st = NULL;
+    xa_status status;
+    int rc;
+
+    if (has_admin != NULL) *has_admin = 0;
+    if (db == NULL || xa__db_conn(db) == NULL || has_admin == NULL) {
+        xa__seterr(err, XA_INVALID_ARGUMENT, "invalid admin request");
+        return XA_INVALID_ARGUMENT;
+    }
+    status = xa__sqlite_prepare(db,
+        "SELECT 1 FROM accounts WHERE admin = 1 AND state = 'active' LIMIT 1",
+        &st, err);
+    if (status != XA_OK) return status;
+    rc = sqlite3_step(st);
+    if (rc == SQLITE_ROW) {
+        *has_admin = 1;
+    } else if (rc != SQLITE_DONE) {
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
+    }
+    sqlite3_finalize(st);
+    return status;
+}

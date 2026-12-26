@@ -17,8 +17,10 @@ set(XMPP_CRYPTO_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../xmpp-crypto"
     CACHE PATH "Path to the xmpp-crypto source tree")
 set(OP_HASHTABLE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../op_hashtable"
     CACHE PATH "Path to the op_hashtable source tree")
-set(XI_BUILD_TESTS OFF)
-add_subdirectory("${XMPP_I18N_DIR}" "${CMAKE_BINARY_DIR}/xmpp-i18n")
+if(NOT TARGET xmpp_i18n)
+    set(XI_BUILD_TESTS OFF)
+    add_subdirectory("${XMPP_I18N_DIR}" "${CMAKE_BINARY_DIR}/xmpp-i18n")
+endif()
 if(NOT TARGET xmpp_sqlite)
     set(XS_BUILD_TESTS OFF)
     add_subdirectory("${XMPP_SQLITE_DIR}" "${CMAKE_BINARY_DIR}/xmpp-sqlite")

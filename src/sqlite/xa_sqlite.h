@@ -268,6 +268,7 @@ xa_status xa__store_auth_scram_load(xa_db *db, int64_t account_id,
 xa_status xa__store_auth_cert_binding_exists(xa_db *db, int64_t account_id,
                                              const char *cn, const char *domain,
                                              int *exists, xa_error *err);
+xa_status xa__store_has_active_admin(xa_db *db, int *has_admin, xa_error *err);
 
 /* Audit query store port (xa_sqlite_audit.c). Caller holds an open read
  * transaction on db; never locks and never begins, commits or rolls back.
