@@ -15,6 +15,8 @@ set(XMPP_SQLITE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../xmpp-sqlite"
     CACHE PATH "Path to the xmpp-sqlite source tree")
 set(XMPP_CRYPTO_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../xmpp-crypto"
     CACHE PATH "Path to the xmpp-crypto source tree")
+set(OP_HASHTABLE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../op_hashtable"
+    CACHE PATH "Path to the op_hashtable source tree")
 set(XI_BUILD_TESTS OFF)
 add_subdirectory("${XMPP_I18N_DIR}" "${CMAKE_BINARY_DIR}/xmpp-i18n")
 if(NOT TARGET xmpp_sqlite)
@@ -24,6 +26,10 @@ endif()
 if(NOT TARGET xmpp_crypto)
     set(XC_BUILD_TESTS OFF)
     add_subdirectory("${XMPP_CRYPTO_DIR}" "${CMAKE_BINARY_DIR}/xmpp-crypto")
+endif()
+if(NOT TARGET op_hashtable)
+    set(OH_BUILD_TESTS OFF)
+    add_subdirectory("${OP_HASHTABLE_DIR}" "${CMAKE_BINARY_DIR}/op_hashtable")
 endif()
 
 function(xa_enable_warnings target)
@@ -79,7 +85,7 @@ target_include_directories(xmpp_auth PUBLIC
     $<INSTALL_INTERFACE:include>)
 target_include_directories(xmpp_auth PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(xmpp_auth PRIVATE xmpp_sqlite xmpp_i18n xmpp_crypto)
+target_link_libraries(xmpp_auth PRIVATE xmpp_sqlite xmpp_i18n xmpp_crypto op_hashtable)
 if(NOT WIN32)
     target_link_libraries(xmpp_auth PRIVATE Threads::Threads)
 endif()

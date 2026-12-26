@@ -12,8 +12,8 @@
 xa_status xa__cache_policy_open(xa_db *db, const char *bare_jid,
                                 xa_policy **out, xa_error *err);
 
-/* Drops every cached snapshot (freeing its cache reference) and the bucket
- * array. Safe on NULL. */
+/* Drops every cached snapshot (freeing its cache reference) and the cache
+ * table. Safe on NULL. */
 void xa__cache_clear(xa_db *db);
 
 #endif

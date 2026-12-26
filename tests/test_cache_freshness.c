@@ -418,8 +418,8 @@ static int case_close_with_outstanding_snapshot(void) {
     return 0;
 }
 
-/* 9. Cache growth: opening more than 128 accounts on one handle doubles the
- * bucket array and keeps serving identical cached snapshots. */
+/* 9. Cache growth: opening more than 128 accounts on one handle grows the
+ * table and keeps serving identical cached snapshots. */
 static int case_rehash_growth(void) {
     char path[512];
     xa_db *a = NULL;

@@ -1,125 +1,69 @@
-#include <stdint.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include "db_internal.h"
 #include "internal.h"
+#include "op_hashtable.h"
 #include "policy.h"
 #include "policy_cache.h"
 #include "sqlite/xa_sqlite.h"
 #include "sync.h"
 
-/* Each bucket array element is a head whose `next` chains entries. Entry
- * nodes have jid/policy set; heads have both NULL. */
-struct xa_cache_bucket {
-    char *jid;
-    xa_policy *policy;
-    struct xa_cache_bucket *next;
-};
-
-static uint64_t hash_jid(const char *jid) {
-    uint64_t hash = 14695981039346656037ULL;
-
-    for (const unsigned char *p = (const unsigned char *)jid; *p != '\0'; p++) {
-        hash ^= (uint64_t)*p;
-        hash *= 1099511628211ULL;
+static int cache_release_entry(void *unused, void *key, size_t keylen,
+                               void *value, size_t vallen) {
+    xa_policy *policy = NULL;
+    (void)unused;
+    (void)key;
+    (void)keylen;
+    if (value != NULL && vallen == sizeof policy) {
+        memcpy(&policy, value, sizeof policy);
+        if (policy != NULL) xa_policy_free(policy);
     }
-    return hash;
-}
-
-static size_t bucket_index(const char *jid, size_t nbuckets) {
-    return (size_t)(hash_jid(jid) % (uint64_t)nbuckets);
+    return 0;
 }
 
 void xa__cache_clear(xa_db *db) {
-    if (db == NULL) return;
-    for (size_t i = 0; i < db->cache_nbuckets; i++) {
-        struct xa_cache_bucket *node = db->cache_buckets[i].next;
-        while (node != NULL) {
-            struct xa_cache_bucket *next = node->next;
-            free(node->jid);
-            xa_policy_free(node->policy);
-            free(node);
-            node = next;
-        }
-    }
-    free(db->cache_buckets);
-    db->cache_buckets = NULL;
-    db->cache_nbuckets = 0;
-    db->cache_count = 0;
+    if (db == NULL || db->cache_table == NULL) return;
+    (void)op_hashtable_foreachpair(db->cache_table, NULL, cache_release_entry);
+    op_hashtable_destroy(db->cache_table);
+    db->cache_table = NULL;
 }
 
-static struct xa_cache_bucket *cache_find(xa_db *db, const char *jid) {
-    struct xa_cache_bucket *head;
-    struct xa_cache_bucket *node;
+static xa_policy *cache_find(xa_db *db, const char *jid) {
+    void *slot;
+    size_t vallen = 0;
+    xa_policy *policy = NULL;
 
-    if (db->cache_buckets == NULL || db->cache_nbuckets == 0) return NULL;
-    head = &db->cache_buckets[bucket_index(jid, db->cache_nbuckets)];
-    for (node = head->next; node != NULL; node = node->next) {
-        if (node->jid != NULL && strcmp(node->jid, jid) == 0) return node;
-    }
-    return NULL;
-}
-
-static void cache_rehash(xa_db *db, size_t new_nbuckets) {
-    struct xa_cache_bucket *fresh;
-    size_t old_nbuckets;
-
-    if (new_nbuckets <= db->cache_nbuckets) return;
-    fresh = (struct xa_cache_bucket *)calloc(new_nbuckets, sizeof *fresh);
-    if (fresh == NULL) return;
-
-    old_nbuckets = db->cache_nbuckets;
-    for (size_t i = 0; i < old_nbuckets; i++) {
-        struct xa_cache_bucket *node = db->cache_buckets[i].next;
-        while (node != NULL) {
-            struct xa_cache_bucket *next = node->next;
-            size_t index = bucket_index(node->jid, new_nbuckets);
-            node->next = fresh[index].next;
-            fresh[index].next = node;
-            node = next;
-        }
-    }
-    free(db->cache_buckets);
-    db->cache_buckets = fresh;
-    db->cache_nbuckets = new_nbuckets;
+    if (db->cache_table == NULL) return NULL;
+    slot = op_hashtable_get_key_s(db->cache_table, jid, &vallen);
+    if (slot == NULL || vallen != sizeof policy) return NULL;
+    memcpy(&policy, slot, sizeof policy);
+    return policy;
 }
 
 static void cache_insert(xa_db *db, const char *jid, xa_policy *policy) {
-    struct xa_cache_bucket *node;
-    struct xa_cache_bucket *head;
-    char *jid_copy;
-    size_t len = strlen(jid);
+    void *slot;
+    size_t old_len = 0;
+    xa_policy *old = NULL;
 
-    if (db->cache_buckets == NULL || db->cache_nbuckets == 0)
-        cache_rehash(db, 64);
-    if (db->cache_buckets == NULL) return;
+    if (db->cache_table == NULL) {
+        db->cache_table = op_hashtable_create();
+        if (db->cache_table == NULL) return;
+    }
+    slot = op_hashtable_get_key_s(db->cache_table, jid, &old_len);
+    if (slot != NULL && old_len == sizeof old)
+        memcpy(&old, slot, sizeof old);
 
-    jid_copy = (char *)malloc(len + 1);
-    if (jid_copy == NULL) return;
-    memcpy(jid_copy, jid, len + 1);
-
-    node = (struct xa_cache_bucket *)malloc(sizeof *node);
-    if (node == NULL) {
-        free(jid_copy);
+    xa__policy_retain(policy);
+    if (op_hashtable_add_s(db->cache_table, jid, &policy, sizeof policy) != 0) {
+        xa_policy_free(policy);
         return;
     }
-    node->jid = jid_copy;
-    node->policy = policy;
-    xa__policy_retain(policy);
-
-    head = &db->cache_buckets[bucket_index(jid, db->cache_nbuckets)];
-    node->next = head->next;
-    head->next = node;
-    db->cache_count++;
-
-    if (db->cache_count > 2 * db->cache_nbuckets)
-        cache_rehash(db, db->cache_nbuckets * 2);
+    if (old != NULL) xa_policy_free(old);
 }
 
 xa_status xa__cache_policy_open(xa_db *db, const char *bare_jid,
                                 xa_policy **out, xa_error *err) {
-    struct xa_cache_bucket *entry;
+    xa_policy *entry;
     xa_policy *policy = NULL;
     int64_t version = 0;
     xa_status status;
@@ -146,13 +90,13 @@ xa_status xa__cache_policy_open(xa_db *db, const char *bare_jid,
 
     entry = cache_find(db, bare_jid);
     if (entry != NULL) {
-        xa__policy_retain(entry->policy);
+        xa__policy_retain(entry);
         status = xa__tx_commit(db, err);
         if (status != XA_OK) {
-            xa_policy_free(entry->policy);
+            xa_policy_free(entry);
             return status;
         }
-        *out = entry->policy;
+        *out = entry;
         return XA_OK;
     }
 
