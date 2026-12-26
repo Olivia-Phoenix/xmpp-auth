@@ -38,16 +38,6 @@ void xa_sanction_list_free(xa_sanction *items, size_t count) {
     free(items);
 }
 
-static const xa_grant_info *find_grant_info(const char *name) {
-    if (name == NULL) return NULL;
-    for (size_t i = 0; i < xa_grant_count(); i++) {
-        const xa_grant_info *info = xa_grant_at(i);
-
-        if (info != NULL && strcmp(info->name, name) == 0) return info;
-    }
-    return NULL;
-}
-
 static xa_status validate_overlay_input(const xa_overlay_input *in,
                                         xa_error *err) {
     if (in == NULL) {
@@ -68,7 +58,7 @@ static xa_status validate_overlay_input(const xa_overlay_input *in,
     }
     for (size_t i = 0; i < in->deny_count; i++) {
         const char *name = in->deny_grants[i];
-        const xa_grant_info *info = find_grant_info(name);
+        const xa_grant_info *info = xa__grant_lookup(name);
 
         if (info == NULL || info->kind == XA_GRANT_LIMIT) {
             xa__seterr(err, XA_INVALID_ARGUMENT,
@@ -84,7 +74,7 @@ static xa_status validate_overlay_input(const xa_overlay_input *in,
     }
     for (size_t i = 0; i < in->limit_count; i++) {
         const char *name = in->limits[i].grant;
-        const xa_grant_info *info = find_grant_info(name);
+        const xa_grant_info *info = xa__grant_lookup(name);
         int64_t value = in->limits[i].value;
 
         if (info == NULL || info->kind != XA_GRANT_LIMIT) {

@@ -240,11 +240,19 @@ if(XA_BUILD_TESTS)
     endif()
     add_test(NAME xa_audit_sweep COMMAND test_audit_sweep)
 
+    add_executable(test_internal tests/test_internal.c)
+    target_link_libraries(test_internal PRIVATE xmpp_auth)
+    target_include_directories(test_internal PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    add_test(NAME xa_internal COMMAND test_internal)
+
     foreach(xa_test_target IN ITEMS
         test_catalogue test_store_open test_crypto test_policy_eval
         test_domains_settings test_accounts test_roles test_sanctions
         xa_process_helper test_cache_freshness test_invitations
-        test_auth_helpers test_canonicalize test_audit test_audit_sweep)
+        test_auth_helpers test_canonicalize test_audit test_audit_sweep
+        test_internal)
         xa_enable_warnings(${xa_test_target})
     endforeach()
 endif()

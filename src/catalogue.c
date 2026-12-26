@@ -56,11 +56,16 @@ const xa_grant_info *xa_grant_at(size_t index) {
     return &XA_GRANTS[index];
 }
 
+const xa_grant_info *xa__grant_lookup(const char *name) {
+    if (name == NULL) return NULL;
+    for (size_t i = 0; i < XA_ARRAY_LEN(XA_GRANTS); i++) {
+        if (strcmp(XA_GRANTS[i].name, name) == 0) return &XA_GRANTS[i];
+    }
+    return NULL;
+}
+
 int xa_grant_is_known(const char *name) {
-    if (name == NULL) return 0;
-    for (size_t i = 0; i < XA_ARRAY_LEN(XA_GRANTS); i++)
-        if (strcmp(XA_GRANTS[i].name, name) == 0) return 1;
-    return 0;
+    return xa__grant_lookup(name) != NULL;
 }
 
 size_t xa_setting_count(void) {

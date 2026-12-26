@@ -24,14 +24,6 @@ void xa_role_list_free(xa_role *items, size_t count) {
     free(items);
 }
 
-static const xa_grant_info *find_grant_info(const char *name) {
-    for (size_t i = 0; i < xa_grant_count(); i++) {
-        const xa_grant_info *info = xa_grant_at(i);
-        if (info != NULL && strcmp(info->name, name) == 0) return info;
-    }
-    return NULL;
-}
-
 static xa_status resolve_grants(xa_db *db, const xa_grant_row *grants,
                                 size_t count, xa__store_role_grant **out,
                                 xa_error *err) {
@@ -61,7 +53,7 @@ static xa_status resolve_grants(xa_db *db, const xa_grant_row *grants,
             xa__seterr(err, XA_INVALID_ARGUMENT, "grant name is required");
             goto fail;
         }
-        info = find_grant_info(in->grant);
+        info = xa__grant_lookup(in->grant);
         if (info == NULL) {
             xa__seterr(err, XA_INVALID_ARGUMENT, "unknown grant");
             goto fail;

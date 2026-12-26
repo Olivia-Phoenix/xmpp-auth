@@ -22,14 +22,6 @@ struct xa_policy {
     size_t overlay_count;
 };
 
-static const xa_grant_info *find_grant(const char *name) {
-    for (size_t i = 0; i < xa_grant_count(); i++) {
-        const xa_grant_info *info = xa_grant_at(i);
-        if (info != NULL && strcmp(info->name, name) == 0) return info;
-    }
-    return NULL;
-}
-
 static size_t limit_grant_count(void) {
     size_t count = 0;
     for (size_t i = 0; i < xa_grant_count(); i++) {
@@ -280,7 +272,7 @@ int64_t xa_policy_limit(const xa_policy *policy, const char *limit_grant, int64_
     int index;
 
     if (policy == NULL || !policy->active || limit_grant == NULL) return 0;
-    info = find_grant(limit_grant);
+    info = xa__grant_lookup(limit_grant);
     if (info == NULL || info->kind != XA_GRANT_LIMIT) return 0;
     index = limit_grant_index(limit_grant);
     if (index < 0) return 0;
@@ -320,7 +312,7 @@ int xa_policy_can(const xa_policy *policy, const char *grant,
     const xa_grant_info *info;
 
     if (policy == NULL || !policy->active || grant == NULL) return 0;
-    info = find_grant(grant);
+    info = xa__grant_lookup(grant);
     if (info == NULL) return 0;
     if (info->kind == XA_GRANT_LIMIT)
         return xa_policy_limit(policy, grant, now_ms) > 0 ? 1 : 0;
