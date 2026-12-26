@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+prefix="${MBEDTLS_PREFIX:-$HOME/.local/mbedtls-3.6.4}"
 
 case "${1:-asan}" in
   asan|--asan)
@@ -25,11 +26,13 @@ esac
 # -Werror build.
 if [ ! -f "$build_dir/build.ninja" ] \
    || ! grep -q -- "$cache_marker" "$build_dir/CMakeCache.txt" 2>/dev/null \
-   || ! grep -q 'XA_WARNINGS_AS_ERRORS:BOOL=ON' "$build_dir/CMakeCache.txt" 2>/dev/null; then
+   || ! grep -q 'XA_WARNINGS_AS_ERRORS:BOOL=ON' "$build_dir/CMakeCache.txt" 2>/dev/null \
+   || ! grep -q 'MbedTLS_DIR' "$build_dir/CMakeCache.txt" 2>/dev/null; then
   cmake -S . -B "$build_dir" -G Ninja \
     -DCMAKE_BUILD_TYPE=Debug \
     -DCMAKE_C_COMPILER=gcc \
     -DXA_WARNINGS_AS_ERRORS=ON \
+    -DCMAKE_PREFIX_PATH="$prefix" \
     -DCMAKE_C_FLAGS="$sanitize_flags" \
     -DCMAKE_EXE_LINKER_FLAGS="$sanitize_flags"
 fi

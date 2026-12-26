@@ -1,6 +1,6 @@
 #include <string.h>
 
-#include "crypto.h"
+#include "xmpp_crypto.h"
 #include "random.h"
 #include "token.h"
 
@@ -25,9 +25,8 @@ int xa__token_generate(char out[XA_TOKEN_BUF]) {
 }
 
 void xa__token_hash(const char *token, uint8_t out[32]) {
-    if (token == NULL) {
+    if (token == NULL ||
+        xc_hash(XC_SHA256, token, strlen(token), out) != 0) {
         memset(out, 0, 32);
-        return;
     }
-    xa__sha256((const uint8_t *)token, strlen(token), out);
 }
