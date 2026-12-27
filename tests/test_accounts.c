@@ -874,10 +874,13 @@ static int case_account_exists(void) {
     T_ASSERT(xa_account_exists(db, "admin@d.example", &exists, &err) == XA_OK);
     T_ASSERT(exists == 0);
     T_ASSERT(err.code == XA_OK && err.detail[0] == '\0');
+    exists = -1;
     T_ASSERT(xa_account_exists(NULL, "admin@d.example", &exists, &err) ==
              XA_INVALID_ARGUMENT);
     T_ASSERT(exists == 0);
+    exists = -1;
     T_ASSERT(xa_account_exists(db, NULL, &exists, &err) == XA_INVALID_ARGUMENT);
+    T_ASSERT(exists == 0);
     T_ASSERT(xa_account_exists(db, "admin@d.example", NULL, &err) ==
              XA_INVALID_ARGUMENT);
     T_ASSERT(xa_account_exists(NULL, NULL, NULL, NULL) == XA_INVALID_ARGUMENT);
