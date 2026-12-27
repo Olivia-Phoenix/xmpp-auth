@@ -403,6 +403,14 @@ xa_status xa_auth_bind_check(xa_db *db, const char *bare_jid, int *allowed,
  * db or has_admin is NULL. Sets *has_admin to 1 iff at least one account has
  * admin = 1 and state = 'active', else 0. */
 xa_status xa_has_active_admin(xa_db *db, int *has_admin, xa_error *err);
+/* Read-only active-account lookup; needs no actor and changes no state.
+ * Clears err on success (even when *exists is 0). Returns XA_INVALID_ARGUMENT
+ * when db, bare_jid or exists is NULL. Sets *exists to 1 iff an account row
+ * with jid = bare_jid and state = 'active' exists, else 0. The JID is matched
+ * byte-exact: no canonicalization is performed, so the caller must pass a
+ * canonical bare JID. */
+xa_status xa_account_exists(xa_db *db, const char *bare_jid, int *exists,
+                            xa_error *err);
 xa_status xa_audit_query(xa_db *db, const char *actor, int64_t after_id,
                          size_t limit, int64_t now_ms,
                          xa_audit_entry **out, size_t *count, xa_error *err);

@@ -220,3 +220,30 @@ xa_status xa__store_has_active_admin(xa_db *db, int *has_admin,
     sqlite3_finalize(st);
     return status;
 }
+
+xa_status xa__store_account_is_active(xa_db *db, const char *bare_jid,
+                                      int *exists, xa_error *err) {
+    sqlite3_stmt *st = NULL;
+    xa_status status;
+    int rc;
+
+    if (exists != NULL) *exists = 0;
+    if (db == NULL || xa__db_conn(db) == NULL || bare_jid == NULL ||
+        exists == NULL) {
+        xa__seterr(err, XA_INVALID_ARGUMENT, "invalid account lookup");
+        return XA_INVALID_ARGUMENT;
+    }
+    status = xa__sqlite_prepare(db,
+        "SELECT 1 FROM accounts WHERE jid = ?1 AND state = 'active' LIMIT 1",
+        &st, err);
+    if (status != XA_OK) return status;
+    rc = sqlite3_bind_text(st, 1, bare_jid, -1, SQLITE_TRANSIENT);
+    if (rc == SQLITE_OK) rc = sqlite3_step(st);
+    if (rc == SQLITE_ROW) {
+        *exists = 1;
+    } else if (rc != SQLITE_DONE) {
+        status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
+    }
+    sqlite3_finalize(st);
+    return status;
+}

@@ -862,6 +862,46 @@ static int case_has_active_admin(void) {
     return 0;
 }
 
+static int case_account_exists(void) {
+    char path[512];
+    xa_db *db = NULL;
+    xa_error err;
+    int exists = -1;
+
+    T_ASSERT(fresh_db("accounts_exists", path, sizeof path, &db) == XA_OK);
+    err.code = XA_UNAVAILABLE;
+    err.detail[0] = 'x';
+    T_ASSERT(xa_account_exists(db, "admin@d.example", &exists, &err) == XA_OK);
+    T_ASSERT(exists == 0);
+    T_ASSERT(err.code == XA_OK && err.detail[0] == '\0');
+    T_ASSERT(xa_account_exists(NULL, "admin@d.example", &exists, &err) ==
+             XA_INVALID_ARGUMENT);
+    T_ASSERT(exists == 0);
+    T_ASSERT(xa_account_exists(db, NULL, &exists, &err) == XA_INVALID_ARGUMENT);
+    T_ASSERT(xa_account_exists(db, "admin@d.example", NULL, &err) ==
+             XA_INVALID_ARGUMENT);
+    T_ASSERT(xa_account_exists(NULL, NULL, NULL, NULL) == XA_INVALID_ARGUMENT);
+
+    T_ASSERT(xa_bootstrap(db, "admin@d.example", "pw", 100, &err) == XA_OK);
+    exists = -1;
+    T_ASSERT(xa_account_exists(db, "admin@d.example", &exists, &err) == XA_OK);
+    T_ASSERT(exists == 1);
+
+    T_ASSERT(xa_account_create(db, "admin@d.example", "bob@d.example", NULL,
+                               "pw", 110, &err) == XA_OK);
+    T_ASSERT(xa_account_exists(db, "bob@d.example", &exists, &err) == XA_OK &&
+             exists == 1);
+    T_ASSERT(xa_account_disable(db, "admin@d.example", "bob@d.example", 120,
+                                &err) == XA_OK);
+    T_ASSERT(xa_account_exists(db, "bob@d.example", &exists, &err) == XA_OK &&
+             exists == 0);
+    /* Unknown account (and the disabled account's bare) both answer 0. */
+    T_ASSERT(xa_account_exists(db, "nobody@d.example", &exists, &err) == XA_OK &&
+             exists == 0);
+    xa_close(db);
+    return 0;
+}
+
 int main(void) {
     T_ASSERT(case_create_and_scram() == 0);
     T_ASSERT(case_list() == 0);
@@ -872,5 +912,6 @@ int main(void) {
     T_ASSERT(case_ceiling_overlay() == 0);
     T_ASSERT(case_cert_bindings() == 0);
     T_ASSERT(case_has_active_admin() == 0);
+    T_ASSERT(case_account_exists() == 0);
     return 0;
 }

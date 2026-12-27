@@ -202,3 +202,31 @@ xa_status xa_has_active_admin(xa_db *db, int *has_admin, xa_error *err) {
     xa__db_unlock(db);
     return status;
 }
+
+xa_status xa_account_exists(xa_db *db, const char *bare_jid, int *exists,
+                            xa_error *err) {
+    xa_status status;
+
+    if (err != NULL) xa_error_clear(err);
+    if (exists != NULL) *exists = 0;
+    if (db == NULL || bare_jid == NULL || exists == NULL) {
+        xa__seterr(err, XA_INVALID_ARGUMENT,
+                   "database, bare JID and exists are required");
+        return XA_INVALID_ARGUMENT;
+    }
+
+    xa__db_lock(db);
+    status = xa__tx_begin_read(db, err);
+    if (status == XA_OK) {
+        status = xa__store_account_is_active(db, bare_jid, exists, err);
+        if (status == XA_OK) {
+            status = xa__tx_commit(db, err);
+            if (status != XA_OK) *exists = 0;
+        } else {
+            *exists = 0;
+            xa__tx_rollback(db);
+        }
+    }
+    xa__db_unlock(db);
+    return status;
+}
