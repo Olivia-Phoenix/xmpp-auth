@@ -31,6 +31,39 @@ static const xa_grant_row HELPDESK_GRANTS[] = {
     { "limit.msg_per_min", NULL, 1, 10 }
 };
 
+static int seed_cache_freshness(xa_db *db, void *ctx) {
+    xa_error err;
+
+    (void)ctx;
+    xa_error_clear(&err);
+    if (xa_bootstrap(db, "admin@d.example", "pw", 100, &err) != XA_OK)
+        return 1;
+    if (xa_role_create(db, "admin@d.example", "guest", 110, &err) != XA_OK)
+        return 1;
+    if (xa_role_create(db, "admin@d.example", "helpdesk", 110, &err) != XA_OK)
+        return 1;
+    if (xa_role_set_grants(db, "admin@d.example", "guest", GUEST_GRANTS,
+                           COUNT_OF(GUEST_GRANTS), 111, &err) != XA_OK)
+        return 1;
+    if (xa_role_set_grants(db, "admin@d.example", "helpdesk",
+                           HELPDESK_GRANTS, COUNT_OF(HELPDESK_GRANTS), 111,
+                           &err) != XA_OK)
+        return 1;
+    if (xa_account_create(db, "admin@d.example", "dana@d.example", "guest",
+                          "pw", 120, &err) != XA_OK)
+        return 1;
+    if (xa_account_create(db, "admin@d.example", "help@d.example", "helpdesk",
+                          "pw", 122, &err) != XA_OK)
+        return 1;
+    if (xa_account_create(db, "admin@d.example", "root@d.example", NULL, "pw",
+                          124, &err) != XA_OK)
+        return 1;
+    if (xa_admin_grant(db, "admin@d.example", "root@d.example", 126, &err) !=
+        XA_OK)
+        return 1;
+    return 0;
+}
+
 static int setup_pair(const char *name, char *path, size_t cap, xa_db **a_out,
                       xa_db **b_out) {
     xa_db *a = NULL;
@@ -38,28 +71,11 @@ static int setup_pair(const char *name, char *path, size_t cap, xa_db **a_out,
     xa_error err;
 
     xa_test_path(name, path, cap);
-    T_ASSERT(xa_test_open(name, &a) == XA_OK);
+    T_ASSERT(xa_test_open_templated(name, "cache_freshness",
+                                    seed_cache_freshness, NULL, &a) == XA_OK);
     xa_error_clear(&err);
     T_ASSERT(xa_sqlite_open(path, &b, &err) == XA_OK);
     T_ASSERT(err.code == XA_OK);
-
-    xa_error_clear(&err);
-    T_ASSERT(xa_bootstrap(a, "admin@d.example", "pw", 100, &err) == XA_OK);
-    T_ASSERT(xa_role_create(a, "admin@d.example", "guest", 110, &err) == XA_OK);
-    T_ASSERT(xa_role_create(a, "admin@d.example", "helpdesk", 110, &err) == XA_OK);
-    T_ASSERT(xa_role_set_grants(a, "admin@d.example", "guest", GUEST_GRANTS,
-                                COUNT_OF(GUEST_GRANTS), 111, &err) == XA_OK);
-    T_ASSERT(xa_role_set_grants(a, "admin@d.example", "helpdesk",
-                                HELPDESK_GRANTS, COUNT_OF(HELPDESK_GRANTS), 111,
-                                &err) == XA_OK);
-    T_ASSERT(xa_account_create(a, "admin@d.example", "dana@d.example", "guest",
-                               "pw", 120, &err) == XA_OK);
-    T_ASSERT(xa_account_create(a, "admin@d.example", "help@d.example",
-                               "helpdesk", "pw", 122, &err) == XA_OK);
-    T_ASSERT(xa_account_create(a, "admin@d.example", "root@d.example", NULL,
-                               "pw", 124, &err) == XA_OK);
-    T_ASSERT(xa_admin_grant(a, "admin@d.example", "root@d.example", 126,
-                            &err) == XA_OK);
     *a_out = a;
     *b_out = b;
     return 0;

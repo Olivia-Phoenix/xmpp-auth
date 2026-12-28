@@ -45,7 +45,7 @@ static int overlay_has_room(const xa_overlay *overlay, const char *room) {
     return 0;
 }
 
-static int setup_fixture(const char *name, char *path, size_t cap, xa_db **db) {
+static int seed_sanctions(xa_db *db, void *ctx) {
     static const xa_grant_row guest_grants[] = {
         { "msg.send", NULL, 0, 0 },
         { "room.join", NULL, 0, 0 },
@@ -74,43 +74,61 @@ static int setup_fixture(const char *name, char *path, size_t cap, xa_db **db) {
     };
     xa_error err;
 
-    xa_test_path(name, path, cap);
-    T_ASSERT(xa_test_open(name, db) == XA_OK);
+    (void)ctx;
     xa_error_clear(&err);
-    T_ASSERT(xa_bootstrap(*db, "admin@d.example", "pw", 100, &err) == XA_OK);
+    if (xa_bootstrap(db, "admin@d.example", "pw", 100, &err) != XA_OK)
+        return 1;
+    if (xa_role_create(db, "admin@d.example", "guest", 110, &err) != XA_OK)
+        return 1;
+    if (xa_role_create(db, "admin@d.example", "helpdesk", 110, &err) != XA_OK)
+        return 1;
+    if (xa_role_create(db, "admin@d.example", "help_ro", 110, &err) != XA_OK)
+        return 1;
+    if (xa_role_create(db, "admin@d.example", "reader", 110, &err) != XA_OK)
+        return 1;
+    if (xa_role_set_grants(db, "admin@d.example", "guest", guest_grants, 4,
+                           111, &err) != XA_OK)
+        return 1;
+    if (xa_role_set_grants(db, "admin@d.example", "helpdesk",
+                           helpdesk_grants, 7, 111, &err) != XA_OK)
+        return 1;
+    if (xa_role_set_grants(db, "admin@d.example", "help_ro", help_ro_grants, 6,
+                           111, &err) != XA_OK)
+        return 1;
+    if (xa_role_set_grants(db, "admin@d.example", "reader", reader_grants, 1,
+                           111, &err) != XA_OK)
+        return 1;
+    if (xa_account_create(db, "admin@d.example", "dana@d.example", "guest",
+                          "pw", 120, &err) != XA_OK)
+        return 1;
+    if (xa_account_create(db, "admin@d.example", "help@d.example", "helpdesk",
+                          "pw", 121, &err) != XA_OK)
+        return 1;
+    if (xa_account_create(db, "admin@d.example", "help2@d.example", "help_ro",
+                          "pw", 122, &err) != XA_OK)
+        return 1;
+    if (xa_account_create(db, "admin@d.example", "root@d.example", NULL, "pw",
+                          123, &err) != XA_OK)
+        return 1;
+    if (xa_account_create(db, "admin@d.example", "guest1@d.example", "guest",
+                          "pw", 124, &err) != XA_OK)
+        return 1;
+    if (xa_account_create(db, "admin@d.example", "reader@d.example", NULL, "pw",
+                          125, &err) != XA_OK)
+        return 1;
+    if (xa_admin_grant(db, "admin@d.example", "root@d.example", 130, &err) !=
+        XA_OK)
+        return 1;
+    if (xa_role_assign(db, "admin@d.example", "reader@d.example", "reader", 131,
+                       &err) != XA_OK)
+        return 1;
+    return 0;
+}
 
-    T_ASSERT(xa_role_create(*db, "admin@d.example", "guest", 110, &err) == XA_OK);
-    T_ASSERT(xa_role_create(*db, "admin@d.example", "helpdesk", 110, &err) ==
-             XA_OK);
-    T_ASSERT(xa_role_create(*db, "admin@d.example", "help_ro", 110, &err) ==
-             XA_OK);
-    T_ASSERT(xa_role_create(*db, "admin@d.example", "reader", 110, &err) ==
-             XA_OK);
-    T_ASSERT(xa_role_set_grants(*db, "admin@d.example", "guest", guest_grants,
-                                4, 111, &err) == XA_OK);
-    T_ASSERT(xa_role_set_grants(*db, "admin@d.example", "helpdesk",
-                                helpdesk_grants, 7, 111, &err) == XA_OK);
-    T_ASSERT(xa_role_set_grants(*db, "admin@d.example", "help_ro", help_ro_grants,
-                                6, 111, &err) == XA_OK);
-    T_ASSERT(xa_role_set_grants(*db, "admin@d.example", "reader", reader_grants,
-                                1, 111, &err) == XA_OK);
-
-    T_ASSERT(xa_account_create(*db, "admin@d.example", "dana@d.example", "guest",
-                               "pw", 120, &err) == XA_OK);
-    T_ASSERT(xa_account_create(*db, "admin@d.example", "help@d.example",
-                               "helpdesk", "pw", 121, &err) == XA_OK);
-    T_ASSERT(xa_account_create(*db, "admin@d.example", "help2@d.example",
-                               "help_ro", "pw", 122, &err) == XA_OK);
-    T_ASSERT(xa_account_create(*db, "admin@d.example", "root@d.example", NULL,
-                               "pw", 123, &err) == XA_OK);
-    T_ASSERT(xa_account_create(*db, "admin@d.example", "guest1@d.example",
-                               "guest", "pw", 124, &err) == XA_OK);
-    T_ASSERT(xa_account_create(*db, "admin@d.example", "reader@d.example", NULL,
-                               "pw", 125, &err) == XA_OK);
-    T_ASSERT(xa_admin_grant(*db, "admin@d.example", "root@d.example", 130,
-                            &err) == XA_OK);
-    T_ASSERT(xa_role_assign(*db, "admin@d.example", "reader@d.example", "reader",
-                            131, &err) == XA_OK);
+static int setup_fixture(const char *name, char *path, size_t cap, xa_db **db) {
+    xa_test_path(name, path, cap);
+    T_ASSERT(xa_test_open_templated(name, "sanctions", seed_sanctions, NULL,
+                                    db) == XA_OK);
     return 0;
 }
 

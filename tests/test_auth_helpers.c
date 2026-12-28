@@ -8,25 +8,37 @@
 #include "xmpp_auth.h"
 #include "xmpp_auth_sqlite.h"
 
-static int setup_store(const char *name, char *path, size_t cap, xa_db **db) {
+static int seed_auth_helpers(xa_db *db, void *ctx) {
     xa_error err;
 
-    xa_test_path(name, path, cap);
-    T_ASSERT(xa_test_open(name, db) == XA_OK);
+    (void)ctx;
     xa_error_clear(&err);
-    T_ASSERT(xa_bootstrap(*db, "admin@d.example", "pw", 1000, &err) == XA_OK);
-    T_ASSERT(xa_domain_add(*db, "admin@d.example", "b.example", 1001, &err) ==
-             XA_OK);
-    T_ASSERT(xa_account_create(*db, "admin@d.example", "alice@d.example", NULL,
-                               "pencil", 1010, &err) == XA_OK);
-    T_ASSERT(xa_account_create(*db, "admin@d.example", "alice@b.example", NULL,
-                               "other", 1011, &err) == XA_OK);
-    T_ASSERT(xa_account_create(*db, "admin@d.example", "bob@d.example", NULL,
-                               "pw", 1012, &err) == XA_OK);
-    T_ASSERT(xa_account_create(*db, "admin@d.example", "off@d.example", NULL,
-                               "pw", 1013, &err) == XA_OK);
-    T_ASSERT(xa_account_disable(*db, "admin@d.example", "off@d.example", 1014,
-                                &err) == XA_OK);
+    if (xa_bootstrap(db, "admin@d.example", "pw", 1000, &err) != XA_OK)
+        return 1;
+    if (xa_domain_add(db, "admin@d.example", "b.example", 1001, &err) != XA_OK)
+        return 1;
+    if (xa_account_create(db, "admin@d.example", "alice@d.example", NULL,
+                          "pencil", 1010, &err) != XA_OK)
+        return 1;
+    if (xa_account_create(db, "admin@d.example", "alice@b.example", NULL,
+                          "other", 1011, &err) != XA_OK)
+        return 1;
+    if (xa_account_create(db, "admin@d.example", "bob@d.example", NULL, "pw",
+                          1012, &err) != XA_OK)
+        return 1;
+    if (xa_account_create(db, "admin@d.example", "off@d.example", NULL, "pw",
+                          1013, &err) != XA_OK)
+        return 1;
+    if (xa_account_disable(db, "admin@d.example", "off@d.example", 1014,
+                           &err) != XA_OK)
+        return 1;
+    return 0;
+}
+
+static int setup_store(const char *name, char *path, size_t cap, xa_db **db) {
+    xa_test_path(name, path, cap);
+    T_ASSERT(xa_test_open_templated(name, "auth_helpers", seed_auth_helpers,
+                                    NULL, db) == XA_OK);
     return 0;
 }
 

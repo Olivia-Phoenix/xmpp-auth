@@ -6,7 +6,7 @@
 #include "xmpp_auth.h"
 #include "xmpp_auth_sqlite.h"
 
-static int setup_audit(const char *name, char *path, size_t cap, xa_db **db) {
+static int seed_audit(xa_db *db, void *ctx) {
     static const xa_grant_row help_grants[] = {
         { "account.manage", NULL, 0, 0 },
         { "account.read", NULL, 0, 0 }
@@ -16,32 +16,47 @@ static int setup_audit(const char *name, char *path, size_t cap, xa_db **db) {
     };
     xa_error err;
 
-    xa_test_path(name, path, cap);
-    T_ASSERT(xa_test_open(name, db) == XA_OK);
+    (void)ctx;
     xa_error_clear(&err);
-    T_ASSERT(xa_bootstrap(*db, "admin@d.example", "pw", 1000, &err) == XA_OK);
-    T_ASSERT(xa_domain_add(*db, "admin@d.example", "b.example", 1001, &err) ==
+    if (xa_bootstrap(db, "admin@d.example", "pw", 1000, &err) != XA_OK)
+        return 1;
+    if (xa_domain_add(db, "admin@d.example", "b.example", 1001, &err) != XA_OK)
+        return 1;
+    if (xa_role_create(db, "admin@d.example", "helpdesk", 1002, &err) != XA_OK)
+        return 1;
+    if (xa_role_set_grants(db, "admin@d.example", "helpdesk", help_grants, 2,
+                           1003, &err) != XA_OK)
+        return 1;
+    if (xa_role_create(db, "admin@d.example", "auditor", 1004, &err) != XA_OK)
+        return 1;
+    if (xa_role_set_grants(db, "admin@d.example", "auditor", audit_grants, 1,
+                           1005, &err) != XA_OK)
+        return 1;
+    if (xa_account_create(db, "admin@d.example", "help@d.example", "helpdesk",
+                          "pw", 1006, &err) != XA_OK)
+        return 1;
+    if (xa_account_create(db, "admin@d.example", "auditor@d.example", "auditor",
+                          "pw", 1007, &err) != XA_OK)
+        return 1;
+    if (xa_account_create(db, "admin@d.example", "plain@d.example", NULL, "pw",
+                          1008, &err) != XA_OK)
+        return 1;
+    if (xa_account_create(db, "admin@d.example", "root@d.example", NULL, "pw",
+                          1009, &err) != XA_OK)
+        return 1;
+    if (xa_admin_grant(db, "admin@d.example", "root@d.example", 1010, &err) !=
+        XA_OK)
+        return 1;
+    if (xa_account_create(db, "admin@d.example", "eve@d.example", NULL, "pw",
+                          1011, &err) != XA_OK)
+        return 1;
+    return 0;
+}
+
+static int setup_audit(const char *name, char *path, size_t cap, xa_db **db) {
+    xa_test_path(name, path, cap);
+    T_ASSERT(xa_test_open_templated(name, "audit", seed_audit, NULL, db) ==
              XA_OK);
-    T_ASSERT(xa_role_create(*db, "admin@d.example", "helpdesk", 1002, &err) ==
-             XA_OK);
-    T_ASSERT(xa_role_set_grants(*db, "admin@d.example", "helpdesk", help_grants,
-                                2, 1003, &err) == XA_OK);
-    T_ASSERT(xa_role_create(*db, "admin@d.example", "auditor", 1004, &err) ==
-             XA_OK);
-    T_ASSERT(xa_role_set_grants(*db, "admin@d.example", "auditor", audit_grants,
-                                1, 1005, &err) == XA_OK);
-    T_ASSERT(xa_account_create(*db, "admin@d.example", "help@d.example",
-                               "helpdesk", "pw", 1006, &err) == XA_OK);
-    T_ASSERT(xa_account_create(*db, "admin@d.example", "auditor@d.example",
-                               "auditor", "pw", 1007, &err) == XA_OK);
-    T_ASSERT(xa_account_create(*db, "admin@d.example", "plain@d.example", NULL,
-                               "pw", 1008, &err) == XA_OK);
-    T_ASSERT(xa_account_create(*db, "admin@d.example", "root@d.example", NULL,
-                               "pw", 1009, &err) == XA_OK);
-    T_ASSERT(xa_admin_grant(*db, "admin@d.example", "root@d.example", 1010,
-                            &err) == XA_OK);
-    T_ASSERT(xa_account_create(*db, "admin@d.example", "eve@d.example", NULL,
-                               "pw", 1011, &err) == XA_OK);
     return 0;
 }
 

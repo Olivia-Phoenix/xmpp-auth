@@ -6,17 +6,88 @@
 #include "xmpp_auth.h"
 #include "xmpp_auth_sqlite.h"
 
-static int fresh_db(const char *name, char *path, size_t cap, xa_db **db) {
-    xa_test_path(name, path, cap);
-    return xa_test_open(name, db);
-}
-
-static int setup_store(const char *name, char *path, size_t cap, xa_db **db) {
+static int seed_roles_admin(xa_db *db, void *ctx) {
     xa_error err;
 
-    T_ASSERT(fresh_db(name, path, cap, db) == XA_OK);
+    (void)ctx;
     xa_error_clear(&err);
-    T_ASSERT(xa_bootstrap(*db, "admin@d.example", "pw", 100, &err) == XA_OK);
+    if (xa_bootstrap(db, "admin@d.example", "pw", 100, &err) != XA_OK)
+        return 1;
+    return 0;
+}
+
+static int seed_roles_bob(xa_db *db, void *ctx) {
+    xa_error err;
+
+    if (seed_roles_admin(db, ctx) != 0) return 1;
+    xa_error_clear(&err);
+    if (xa_account_create(db, "admin@d.example", "bob@d.example", NULL, "pw",
+                          105, &err) != XA_OK)
+        return 1;
+    return 0;
+}
+
+static int seed_roles_bob_carol_dave(xa_db *db, void *ctx) {
+    xa_error err;
+
+    if (seed_roles_admin(db, ctx) != 0) return 1;
+    xa_error_clear(&err);
+    if (xa_account_create(db, "admin@d.example", "bob@d.example", NULL, "pw",
+                          105, &err) != XA_OK)
+        return 1;
+    if (xa_account_create(db, "admin@d.example", "carol@d.example", NULL, "pw",
+                          106, &err) != XA_OK)
+        return 1;
+    if (xa_account_create(db, "admin@d.example", "dave@d.example", NULL, "pw",
+                          107, &err) != XA_OK)
+        return 1;
+    return 0;
+}
+
+static int seed_roles_bob_help(xa_db *db, void *ctx) {
+    xa_error err;
+
+    if (seed_roles_admin(db, ctx) != 0) return 1;
+    xa_error_clear(&err);
+    if (xa_account_create(db, "admin@d.example", "bob@d.example", NULL, "pw",
+                          105, &err) != XA_OK)
+        return 1;
+    if (xa_account_create(db, "admin@d.example", "help@d.example", NULL, "pw",
+                          106, &err) != XA_OK)
+        return 1;
+    return 0;
+}
+
+static int seed_roles_alice_bob_carol_help_eve_dave(xa_db *db, void *ctx) {
+    xa_error err;
+
+    if (seed_roles_admin(db, ctx) != 0) return 1;
+    xa_error_clear(&err);
+    if (xa_account_create(db, "admin@d.example", "alice@d.example", NULL, "pw",
+                          105, &err) != XA_OK)
+        return 1;
+    if (xa_account_create(db, "admin@d.example", "bob@d.example", NULL, "pw",
+                          106, &err) != XA_OK)
+        return 1;
+    if (xa_account_create(db, "admin@d.example", "carol@d.example", NULL, "pw",
+                          107, &err) != XA_OK)
+        return 1;
+    if (xa_account_create(db, "admin@d.example", "help@d.example", NULL, "pw",
+                          108, &err) != XA_OK)
+        return 1;
+    if (xa_account_create(db, "admin@d.example", "eve@d.example", NULL, "pw",
+                          109, &err) != XA_OK)
+        return 1;
+    if (xa_account_create(db, "admin@d.example", "dave@d.example", NULL, "pw",
+                          110, &err) != XA_OK)
+        return 1;
+    return 0;
+}
+
+static int setup_store(const char *name, char *path, size_t cap,
+                       const char *key, xa_test_seed_fn seed, xa_db **db) {
+    xa_test_path(name, path, cap);
+    T_ASSERT(xa_test_open_templated(name, key, seed, NULL, db) == XA_OK);
     return 0;
 }
 
@@ -51,9 +122,8 @@ static int case_create_validation(void) {
     long long version;
     long long audit_count;
 
-    T_ASSERT(setup_store("roles_create", path, sizeof path, &db) == 0);
-    T_ASSERT(xa_account_create(db, "admin@d.example", "bob@d.example", NULL, "pw",
-                               105, &err) == XA_OK);
+    T_ASSERT(setup_store("roles_create", path, sizeof path, "roles_bob",
+                         seed_roles_bob, &db) == 0);
 
     /* Non-admin cannot create roles. */
     version = xa_fx_int(path, "SELECT version FROM policy_version");
@@ -156,7 +226,8 @@ static int case_set_grants_and_get(void) {
     long long version;
     long long audit_count;
 
-    T_ASSERT(setup_store("roles_grants", path, sizeof path, &db) == 0);
+    T_ASSERT(setup_store("roles_grants", path, sizeof path, "roles_admin",
+                         seed_roles_admin, &db) == 0);
     T_ASSERT(create_role(db, "guest") == 0);
     T_ASSERT(create_role(db, "member") == 0);
 
@@ -396,7 +467,9 @@ static int case_get_list_permissions(void) {
     xa_role *items = NULL;
     size_t count = 0;
 
-    T_ASSERT(setup_store("roles_list", path, sizeof path, &db) == 0);
+    T_ASSERT(setup_store("roles_list", path, sizeof path,
+                         "roles_bob_carol_dave", seed_roles_bob_carol_dave,
+                         &db) == 0);
     T_ASSERT(create_role(db, "guest") == 0);
     T_ASSERT(create_role(db, "helpdesk") == 0);
     T_ASSERT(create_role(db, "manager") == 0);
@@ -404,12 +477,6 @@ static int case_get_list_permissions(void) {
                                 110, &err) == XA_OK);
     T_ASSERT(xa_role_set_grants(db, "admin@d.example", "manager", role_manage, 1,
                                 111, &err) == XA_OK);
-    T_ASSERT(xa_account_create(db, "admin@d.example", "bob@d.example", NULL, "pw",
-                               105, &err) == XA_OK);
-    T_ASSERT(xa_account_create(db, "admin@d.example", "carol@d.example", NULL, "pw",
-                               106, &err) == XA_OK);
-    T_ASSERT(xa_account_create(db, "admin@d.example", "dave@d.example", NULL, "pw",
-                               107, &err) == XA_OK);
     T_ASSERT(xa_role_assign(db, "admin@d.example", "bob@d.example", "helpdesk",
                             120, &err) == XA_OK);
     T_ASSERT(xa_role_assign(db, "admin@d.example", "carol@d.example", "guest",
@@ -495,9 +562,8 @@ static int case_delete(void) {
     long long version;
     long long audit_count;
 
-    T_ASSERT(setup_store("roles_delete", path, sizeof path, &db) == 0);
-    T_ASSERT(xa_account_create(db, "admin@d.example", "bob@d.example", NULL, "pw",
-                               105, &err) == XA_OK);
+    T_ASSERT(setup_store("roles_delete", path, sizeof path, "roles_bob",
+                         seed_roles_bob, &db) == 0);
 
     /* Builtin, unknown and malformed names. */
     version = xa_fx_int(path, "SELECT version FROM policy_version");
@@ -643,7 +709,8 @@ static int case_assignments(void) {
     long long version;
     long long audit_count;
 
-    T_ASSERT(setup_store("roles_assign", path, sizeof path, &db) == 0);
+    T_ASSERT(setup_store("roles_assign", path, sizeof path, "roles_bob_help",
+                         seed_roles_bob_help, &db) == 0);
     T_ASSERT(create_role(db, "guest") == 0);
     T_ASSERT(create_role(db, "member") == 0);
     T_ASSERT(create_role(db, "helpdesk") == 0);
@@ -651,10 +718,6 @@ static int case_assignments(void) {
                                 &err) == XA_OK);
     T_ASSERT(xa_role_set_grants(db, "admin@d.example", "helpdesk",
                                 helpdesk_grants, 2, 111, &err) == XA_OK);
-    T_ASSERT(xa_account_create(db, "admin@d.example", "bob@d.example", NULL, "pw",
-                               105, &err) == XA_OK);
-    T_ASSERT(xa_account_create(db, "admin@d.example", "help@d.example", NULL, "pw",
-                               106, &err) == XA_OK);
     T_ASSERT(xa_role_assign(db, "admin@d.example", "help@d.example", "helpdesk",
                             120, &err) == XA_OK);
 
@@ -785,7 +848,9 @@ static int case_scoped_and_ceiling(void) {
     long long version;
     long long audit_count;
 
-    T_ASSERT(setup_store("roles_scoped", path, sizeof path, &db) == 0);
+    T_ASSERT(setup_store("roles_scoped", path, sizeof path,
+                         "roles_alice_bob_carol_help_eve_dave",
+                         seed_roles_alice_bob_carol_help_eve_dave, &db) == 0);
     T_ASSERT(create_role(db, "guest") == 0);
     T_ASSERT(create_role(db, "member") == 0);
     T_ASSERT(create_role(db, "greeter") == 0);
@@ -807,18 +872,6 @@ static int case_scoped_and_ceiling(void) {
                                 1, 115, &err) == XA_OK);
     T_ASSERT(xa_role_set_grants(db, "admin@d.example", "assigner_all",
                                 assigner_all_grants, 1, 116, &err) == XA_OK);
-    T_ASSERT(xa_account_create(db, "admin@d.example", "alice@d.example", NULL, "pw",
-                               105, &err) == XA_OK);
-    T_ASSERT(xa_account_create(db, "admin@d.example", "bob@d.example", NULL, "pw",
-                               106, &err) == XA_OK);
-    T_ASSERT(xa_account_create(db, "admin@d.example", "carol@d.example", NULL, "pw",
-                               107, &err) == XA_OK);
-    T_ASSERT(xa_account_create(db, "admin@d.example", "help@d.example", NULL, "pw",
-                               108, &err) == XA_OK);
-    T_ASSERT(xa_account_create(db, "admin@d.example", "eve@d.example", NULL, "pw",
-                               109, &err) == XA_OK);
-    T_ASSERT(xa_account_create(db, "admin@d.example", "dave@d.example", NULL, "pw",
-                               110, &err) == XA_OK);
     T_ASSERT(xa_role_assign(db, "admin@d.example", "alice@d.example", "greeter",
                             120, &err) == XA_OK);
     T_ASSERT(xa_role_assign(db, "admin@d.example", "carol@d.example", "greeter2",
@@ -936,7 +989,8 @@ static int case_mixed_scope_sort(void) {
     xa_error err;
     xa_role role;
 
-    T_ASSERT(setup_store("roles_mixed_scope", path, sizeof path, &db) == 0);
+    T_ASSERT(setup_store("roles_mixed_scope", path, sizeof path, "roles_admin",
+                         seed_roles_admin, &db) == 0);
     T_ASSERT(create_role(db, "guest") == 0);
     T_ASSERT(create_role(db, "mixed") == 0);
     T_ASSERT(xa_role_set_grants(db, "admin@d.example", "mixed", mixed, 2, 110,
@@ -961,12 +1015,11 @@ static int case_live_template(void) {
     xa_error err;
     xa_policy *policy = NULL;
 
-    T_ASSERT(setup_store("roles_live", path, sizeof path, &db) == 0);
+    T_ASSERT(setup_store("roles_live", path, sizeof path, "roles_bob",
+                         seed_roles_bob, &db) == 0);
     T_ASSERT(create_role(db, "guest") == 0);
     T_ASSERT(xa_role_set_grants(db, "admin@d.example", "guest", msg_send, 1, 110,
                                 &err) == XA_OK);
-    T_ASSERT(xa_account_create(db, "admin@d.example", "bob@d.example", NULL, "pw",
-                               105, &err) == XA_OK);
     T_ASSERT(xa_role_assign(db, "admin@d.example", "bob@d.example", "guest", 120,
                             &err) == XA_OK);
 
