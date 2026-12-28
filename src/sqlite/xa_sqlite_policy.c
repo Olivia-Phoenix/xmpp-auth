@@ -230,11 +230,9 @@ void xa__store_policy_overlays_free(xa__store_overlay *overlays, size_t count) {
 }
 
 static int append_cap(xa__store_limit_cap **items, size_t *count,
-                      xa__store_limit_cap value) {
-    xa__store_limit_cap *grown = (xa__store_limit_cap *)realloc(
-        *items, (*count + 1) * sizeof *grown);
-    if (grown == NULL) return 0;
-    *items = grown;
+                      size_t *cap, xa__store_limit_cap value) {
+    if (xa__grow_array((void **)items, cap, *count + 1, sizeof **items) != 0)
+        return 0;
     (*items)[*count] = value;
     *count += 1;
     return 1;
@@ -245,6 +243,7 @@ xa_status xa__store_policy_overlays(xa_db *db, int64_t account_id,
     sqlite3_stmt *st = NULL;
     xa__store_overlay *overlays = NULL;
     size_t n = 0;
+    size_t overlays_cap = 0;
     size_t current = 0;
     int have_current = 0;
     int64_t current_id = 0;
@@ -289,10 +288,11 @@ xa_status xa__store_policy_overlays(xa_db *db, int64_t account_id,
         }
         overlay_id = (int64_t)sqlite3_column_int64(st, 0);
         if (!have_current || overlay_id != current_id) {
-            xa__store_overlay *grown = (xa__store_overlay *)realloc(
-                overlays, (n + 1) * sizeof *grown);
-            if (grown == NULL) goto oom;
-            overlays = grown;
+            if (n == overlays_cap &&
+                xa__grow_array((void **)&overlays, &overlays_cap, n + 1,
+                               sizeof *overlays) != 0) {
+                goto oom;
+            }
             memset(&overlays[n], 0, sizeof overlays[n]);
             current = n;
             n += 1;
@@ -310,7 +310,8 @@ xa_status xa__store_policy_overlays(xa_db *db, int64_t account_id,
                 char *grant = xa__sqlite_dup_column(st, 4);
                 if (grant == NULL) goto oom;
                 if (!xa__sqlite_append_string(&overlays[current].deny,
-                        &overlays[current].deny_count, grant)) {
+                        &overlays[current].deny_count,
+                        &overlays[current].deny_cap, grant)) {
                     free(grant);
                     goto oom;
                 }
@@ -320,7 +321,8 @@ xa_status xa__store_policy_overlays(xa_db *db, int64_t account_id,
                 if (cap.grant == NULL) goto oom;
                 cap.value = (int64_t)sqlite3_column_int64(st, 5);
                 if (!append_cap(&overlays[current].limits,
-                        &overlays[current].limit_count, cap)) {
+                        &overlays[current].limit_count,
+                        &overlays[current].limit_cap, cap)) {
                     free(cap.grant);
                     goto oom;
                 }
@@ -328,7 +330,8 @@ xa_status xa__store_policy_overlays(xa_db *db, int64_t account_id,
                 char *room = xa__sqlite_dup_column(st, 6);
                 if (room == NULL) goto oom;
                 if (!xa__sqlite_append_string(&overlays[current].rooms,
-                        &overlays[current].room_count, room)) {
+                        &overlays[current].room_count,
+                        &overlays[current].room_cap, room)) {
                     free(room);
                     goto oom;
                 }

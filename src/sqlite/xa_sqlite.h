@@ -43,10 +43,13 @@ typedef struct {
     int has_room_allowlist;
     char **deny;
     size_t deny_count;
+    size_t deny_cap;
     xa__store_limit_cap *limits;
     size_t limit_count;
+    size_t limit_cap;
     char **rooms;
     size_t room_count;
+    size_t room_cap;
 } xa__store_overlay;
 
 xa_status xa__store_policy_version(xa_db *db, int64_t *out, xa_error *err);

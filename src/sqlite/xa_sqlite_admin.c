@@ -276,6 +276,7 @@ xa_status xa__store_domains_list(xa_db *db, xa_domain **out, size_t *count,
     sqlite3_stmt *st = NULL;
     xa_domain *items = NULL;
     size_t n = 0;
+    size_t cap = 0;
     xa_status status = XA_OK;
     int rc;
 
@@ -290,21 +291,18 @@ xa_status xa__store_domains_list(xa_db *db, xa_domain **out, size_t *count,
     if (status != XA_OK) return status;
 
     for (;;) {
-        xa_domain *grown;
-
         rc = sqlite3_step(st);
         if (rc == SQLITE_DONE) break;
         if (rc != SQLITE_ROW) {
             status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
             goto fail;
         }
-        grown = (xa_domain *)realloc(items, (n + 1) * sizeof *grown);
-        if (grown == NULL) {
+        if (n == cap &&
+            xa__grow_array((void **)&items, &cap, n + 1, sizeof *items) != 0) {
             xa__seterr(err, XA_NO_MEMORY, "out of memory");
             status = XA_NO_MEMORY;
             goto fail;
         }
-        items = grown;
         memset(&items[n], 0, sizeof items[n]);
         items[n].name = xa__sqlite_dup_column(st, 0);
         if (items[n].name == NULL) {
@@ -410,6 +408,8 @@ xa_status xa__store_settings_load(xa_db *db, char ***keys_out,
     char **keys = NULL;
     char **values = NULL;
     size_t n = 0;
+    size_t keys_cap = 0;
+    size_t values_cap = 0;
     xa_status status;
     int rc;
 
@@ -426,8 +426,6 @@ xa_status xa__store_settings_load(xa_db *db, char ***keys_out,
     for (;;) {
         char *key;
         char *value;
-        char **grown_keys;
-        char **grown_values;
 
         rc = sqlite3_step(st);
         if (rc == SQLITE_DONE) break;
@@ -444,24 +442,24 @@ xa_status xa__store_settings_load(xa_db *db, char ***keys_out,
             status = XA_NO_MEMORY;
             goto fail;
         }
-        grown_keys = (char **)realloc(keys, (n + 1) * sizeof *grown_keys);
-        if (grown_keys == NULL) {
+        if (n == keys_cap &&
+            xa__grow_array((void **)&keys, &keys_cap, n + 1,
+                           sizeof *keys) != 0) {
             free(key);
             free(value);
             xa__seterr(err, XA_NO_MEMORY, "out of memory");
             status = XA_NO_MEMORY;
             goto fail;
         }
-        keys = grown_keys;
-        grown_values = (char **)realloc(values, (n + 1) * sizeof *grown_values);
-        if (grown_values == NULL) {
+        if (n == values_cap &&
+            xa__grow_array((void **)&values, &values_cap, n + 1,
+                           sizeof *values) != 0) {
             free(key);
             free(value);
             xa__seterr(err, XA_NO_MEMORY, "out of memory");
             status = XA_NO_MEMORY;
             goto fail;
         }
-        values = grown_values;
         keys[n] = key;
         values[n] = value;
         n += 1;
@@ -586,6 +584,7 @@ static xa_status load_account_roles(xa_db *db, int64_t account_id,
     sqlite3_stmt *st = NULL;
     char **roles = NULL;
     size_t n = 0;
+    size_t cap = 0;
     xa_status status;
 
     if (out != NULL) *out = NULL;
@@ -619,7 +618,7 @@ static xa_status load_account_roles(xa_db *db, int64_t account_id,
             status = XA_NO_MEMORY;
             goto fail;
         }
-        if (!xa__sqlite_append_string(&roles, &n, name)) {
+        if (!xa__sqlite_append_string(&roles, &n, &cap, name)) {
             free(name);
             xa__seterr(err, XA_NO_MEMORY, "out of memory");
             status = XA_NO_MEMORY;
@@ -720,6 +719,9 @@ xa_status xa__store_account_list(xa_db *db, const char *domain_or_null,
     sqlite3_stmt *st = NULL;
     sqlite3_stmt *rst = NULL;
     xa_account_info *items = NULL;
+    size_t *role_caps = NULL;
+    size_t items_cap = 0;
+    size_t role_caps_cap = 0;
     size_t n = 0;
     size_t idx = 0;
     xa_status status;
@@ -742,7 +744,6 @@ xa_status xa__store_account_list(xa_db *db, const char *domain_or_null,
         }
     }
     for (;;) {
-        xa_account_info *grown;
         const unsigned char *state;
 
         rc = sqlite3_step(st);
@@ -751,13 +752,21 @@ xa_status xa__store_account_list(xa_db *db, const char *domain_or_null,
             status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
             goto fail;
         }
-        grown = (xa_account_info *)realloc(items, (n + 1) * sizeof *grown);
-        if (grown == NULL) {
+        if (n == items_cap &&
+            xa__grow_array((void **)&items, &items_cap, n + 1,
+                           sizeof *items) != 0) {
             xa__seterr(err, XA_NO_MEMORY, "out of memory");
             status = XA_NO_MEMORY;
             goto fail;
         }
-        items = grown;
+        if (n == role_caps_cap &&
+            xa__grow_array((void **)&role_caps, &role_caps_cap, n + 1,
+                           sizeof *role_caps) != 0) {
+            xa__seterr(err, XA_NO_MEMORY, "out of memory");
+            status = XA_NO_MEMORY;
+            goto fail;
+        }
+        role_caps[n] = 0;
         memset(&items[n], 0, sizeof items[n]);
         items[n].jid = xa__sqlite_dup_column(st, 1);
         if (items[n].jid == NULL) {
@@ -806,7 +815,8 @@ xa_status xa__store_account_list(xa_db *db, const char *domain_or_null,
             status = XA_NO_MEMORY;
             goto fail;
         }
-        if (!xa__sqlite_append_string(&items[idx].roles, &items[idx].role_count,
+        if (!xa__sqlite_append_string(&items[idx].roles,
+                                      &items[idx].role_count, &role_caps[idx],
                                       name)) {
             free(name);
             xa__seterr(err, XA_NO_MEMORY, "out of memory");
@@ -815,6 +825,7 @@ xa_status xa__store_account_list(xa_db *db, const char *domain_or_null,
         }
     }
     sqlite3_finalize(rst);
+    free(role_caps);
     *out = items;
     *count = n;
     return XA_OK;
@@ -822,6 +833,7 @@ xa_status xa__store_account_list(xa_db *db, const char *domain_or_null,
 fail:
     sqlite3_finalize(st);
     sqlite3_finalize(rst);
+    free(role_caps);
     xa_account_info_list_free(items, n);
     return status;
 }

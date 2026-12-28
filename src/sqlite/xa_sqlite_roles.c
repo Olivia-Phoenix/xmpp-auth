@@ -215,6 +215,7 @@ xa_status xa__store_role_list(xa_db *db, xa_role **out, size_t *count,
     sqlite3_stmt *st = NULL;
     xa_role *items = NULL;
     size_t n = 0;
+    size_t cap = 0;
     xa_status status;
     int rc;
 
@@ -230,7 +231,6 @@ xa_status xa__store_role_list(xa_db *db, xa_role **out, size_t *count,
 
     for (;;) {
         xa_role role;
-        xa_role *grown;
         int64_t role_id;
 
         rc = sqlite3_step(st);
@@ -254,14 +254,13 @@ xa_status xa__store_role_list(xa_db *db, xa_role **out, size_t *count,
             xa_role_free(&role);
             goto fail;
         }
-        grown = (xa_role *)realloc(items, (n + 1) * sizeof *items);
-        if (grown == NULL) {
+        if (n == cap &&
+            xa__grow_array((void **)&items, &cap, n + 1, sizeof *items) != 0) {
             xa_role_free(&role);
             xa__seterr(err, XA_NO_MEMORY, "out of memory");
             status = XA_NO_MEMORY;
             goto fail;
         }
-        items = grown;
         items[n] = role;
         n++;
     }

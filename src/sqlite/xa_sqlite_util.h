@@ -52,11 +52,9 @@ static inline xa_status xa__sqlite_step_done(xa_db *db, sqlite3_stmt *st,
 }
 
 static inline int xa__sqlite_append_string(char ***items, size_t *count,
-                                           char *value) {
-    char **grown = (char **)realloc(*items, (*count + 1) * sizeof *grown);
-
-    if (grown == NULL) return 0;
-    *items = grown;
+                                           size_t *cap, char *value) {
+    if (xa__grow_array((void **)items, cap, *count + 1, sizeof **items) != 0)
+        return 0;
     (*items)[*count] = value;
     *count += 1;
     return 1;

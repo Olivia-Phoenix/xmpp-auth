@@ -8,12 +8,9 @@
 #include "xa_sqlite_util.h"
 
 static int append_cap(xa_owned_limit_cap **items, size_t *count,
-                      xa_owned_limit_cap value) {
-    xa_owned_limit_cap *grown = (xa_owned_limit_cap *)realloc(
-        *items, (*count + 1) * sizeof *grown);
-
-    if (grown == NULL) return 0;
-    *items = grown;
+                      size_t *cap, xa_owned_limit_cap value) {
+    if (xa__grow_array((void **)items, cap, *count + 1, sizeof **items) != 0)
+        return 0;
     (*items)[*count] = value;
     *count += 1;
     return 1;
@@ -23,6 +20,9 @@ static xa_status load_overlay_entries(xa_db *db, int64_t overlay_id,
                                       int has_room_allowlist, xa_overlay *out,
                                       xa_error *err) {
     sqlite3_stmt *st = NULL;
+    size_t deny_cap = 0;
+    size_t limit_cap = 0;
+    size_t room_cap = 0;
     xa_status status;
     int rc;
 
@@ -52,8 +52,9 @@ static xa_status load_overlay_entries(xa_db *db, int64_t overlay_id,
                 char *grant = xa__sqlite_dup_column(st, 1);
 
                 if (grant == NULL) goto oom;
-                if (!xa__sqlite_append_string(&out->deny_grants, &out->deny_count,
-                                   grant)) {
+                if (!xa__sqlite_append_string(&out->deny_grants,
+                                              &out->deny_count, &deny_cap,
+                                              grant)) {
                     free(grant);
                     goto oom;
                 }
@@ -63,7 +64,8 @@ static xa_status load_overlay_entries(xa_db *db, int64_t overlay_id,
                 cap.grant = xa__sqlite_dup_column(st, 1);
                 if (cap.grant == NULL) goto oom;
                 cap.value = (int64_t)sqlite3_column_int64(st, 2);
-                if (!append_cap(&out->limits, &out->limit_count, cap)) {
+                if (!append_cap(&out->limits, &out->limit_count, &limit_cap,
+                                cap)) {
                     free(cap.grant);
                     goto oom;
                 }
@@ -71,7 +73,8 @@ static xa_status load_overlay_entries(xa_db *db, int64_t overlay_id,
                 char *room = xa__sqlite_dup_column(st, 3);
 
                 if (room == NULL) goto oom;
-                if (!xa__sqlite_append_string(&out->rooms, &out->room_count, room)) {
+                if (!xa__sqlite_append_string(&out->rooms, &out->room_count,
+                                              &room_cap, room)) {
                     free(room);
                     goto oom;
                 }
@@ -406,6 +409,7 @@ xa_status xa__store_sanction_list(xa_db *db, int64_t account_id_or_zero,
     sqlite3_stmt *sel_overlay = NULL;
     xa_sanction *items = NULL;
     size_t n = 0;
+    size_t cap = 0;
     xa_status status;
     int rc;
 
@@ -438,7 +442,6 @@ xa_status xa__store_sanction_list(xa_db *db, int64_t account_id_or_zero,
 
     for (;;) {
         xa_sanction entry;
-        xa_sanction *grown;
         int64_t overlay_id = 0;
         int allow = 0;
 
@@ -500,14 +503,13 @@ xa_status xa__store_sanction_list(xa_db *db, int64_t account_id_or_zero,
                 goto fail;
             }
         }
-        grown = (xa_sanction *)realloc(items, (n + 1) * sizeof *items);
-        if (grown == NULL) {
+        if (n == cap &&
+            xa__grow_array((void **)&items, &cap, n + 1, sizeof *items) != 0) {
             xa_sanction_free(&entry);
             xa__seterr(err, XA_NO_MEMORY, "out of memory");
             status = XA_NO_MEMORY;
             goto fail;
         }
-        items = grown;
         items[n] = entry;
         n++;
     }

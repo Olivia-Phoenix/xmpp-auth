@@ -22,6 +22,7 @@ xa_status xa__store_audit_query(xa_db *db, int64_t after_id, size_t limit,
     sqlite3_stmt *st = NULL;
     xa_audit_entry *items = NULL;
     size_t n = 0;
+    size_t cap = 0;
     xa_status status;
     int rc;
 
@@ -44,21 +45,18 @@ xa_status xa__store_audit_query(xa_db *db, int64_t after_id, size_t limit,
     }
 
     for (;;) {
-        xa_audit_entry *grown;
-
         rc = sqlite3_step(st);
         if (rc == SQLITE_DONE) break;
         if (rc != SQLITE_ROW) {
             status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
             goto fail;
         }
-        grown = (xa_audit_entry *)realloc(items, (n + 1) * sizeof *grown);
-        if (grown == NULL) {
+        if (n == cap &&
+            xa__grow_array((void **)&items, &cap, n + 1, sizeof *items) != 0) {
             xa__seterr(err, XA_NO_MEMORY, "out of memory");
             status = XA_NO_MEMORY;
             goto fail;
         }
-        items = grown;
         memset(&items[n], 0, sizeof items[n]);
         n += 1;
         items[n - 1].id = (int64_t)sqlite3_column_int64(st, 0);

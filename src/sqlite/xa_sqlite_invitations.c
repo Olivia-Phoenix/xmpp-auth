@@ -318,6 +318,7 @@ xa_status xa__store_invitation_list(xa_db *db, const char *domain_or_null,
     sqlite3_stmt *st = NULL;
     xa_invitation *items = NULL;
     size_t n = 0;
+    size_t cap = 0;
     xa_status status;
     int rc;
 
@@ -353,7 +354,6 @@ xa_status xa__store_invitation_list(xa_db *db, const char *domain_or_null,
     }
 
     for (;;) {
-        xa_invitation *grown;
         xa_invitation *item;
         const unsigned char *purpose;
         int has_revoked;
@@ -367,13 +367,12 @@ xa_status xa__store_invitation_list(xa_db *db, const char *domain_or_null,
             status = xa__sqlite_err(xa__db_conn(db), XA_UNAVAILABLE, err);
             goto fail;
         }
-        grown = (xa_invitation *)realloc(items, (n + 1) * sizeof *grown);
-        if (grown == NULL) {
+        if (n == cap && xa__grow_array((void **)&items, &cap, n + 1,
+                                       sizeof *items) != 0) {
             xa__seterr(err, XA_NO_MEMORY, "out of memory");
             status = XA_NO_MEMORY;
             goto fail;
         }
-        items = grown;
         item = &items[n];
         memset(item, 0, sizeof *item);
         n += 1;
