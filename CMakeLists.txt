@@ -17,6 +17,8 @@ set(XMPP_CRYPTO_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../xmpp-crypto"
     CACHE PATH "Path to the xmpp-crypto source tree")
 set(OP_HASHTABLE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../op_hashtable"
     CACHE PATH "Path to the op_hashtable source tree")
+set(XMPP_REGIONQ_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../regionq"
+    CACHE PATH "Path to the regionq source tree")
 if(NOT TARGET xmpp_i18n)
     set(XI_BUILD_TESTS OFF)
     add_subdirectory("${XMPP_I18N_DIR}" "${CMAKE_BINARY_DIR}/xmpp-i18n")
@@ -38,6 +40,10 @@ set(XMPP_PLATFORM_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../xmpp-platform"
 if(NOT TARGET xmpp_platform)
     set(XP_BUILD_TESTS OFF)
     add_subdirectory("${XMPP_PLATFORM_DIR}" "${CMAKE_BINARY_DIR}/xmpp-platform")
+endif()
+if(NOT TARGET regionq)
+    set(RQ_BUILD_TESTS OFF)
+    add_subdirectory("${XMPP_REGIONQ_DIR}" "${CMAKE_BINARY_DIR}/regionq")
 endif()
 
 function(xa_enable_warnings target)
@@ -93,7 +99,7 @@ target_include_directories(xmpp_auth PUBLIC
     $<INSTALL_INTERFACE:include>)
 target_include_directories(xmpp_auth PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(xmpp_auth PRIVATE xmpp_sqlite xmpp_i18n xmpp_crypto op_hashtable xmpp_platform)
+target_link_libraries(xmpp_auth PRIVATE xmpp_sqlite xmpp_i18n xmpp_crypto op_hashtable xmpp_platform regionq)
 if(NOT WIN32)
     target_link_libraries(xmpp_auth PRIVATE Threads::Threads)
 endif()
@@ -255,12 +261,16 @@ if(XA_BUILD_TESTS)
         ${CMAKE_CURRENT_SOURCE_DIR}/src)
     add_test(NAME xa_internal COMMAND test_internal)
 
+    add_executable(test_xa_regionq_link tests/test_xa_regionq_link.c)
+    target_link_libraries(test_xa_regionq_link PRIVATE xmpp_auth regionq)
+    add_test(NAME xa_regionq_link COMMAND test_xa_regionq_link)
+
     foreach(xa_test_target IN ITEMS
         test_catalogue test_store_open test_crypto test_policy_eval
         test_domains_settings test_accounts test_roles test_sanctions
         xa_process_helper test_cache_freshness test_invitations
         test_auth_helpers test_canonicalize test_audit test_audit_sweep
-        test_internal)
+        test_internal test_xa_regionq_link)
         xa_enable_warnings(${xa_test_target})
     endforeach()
 endif()

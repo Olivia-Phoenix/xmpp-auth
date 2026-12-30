@@ -10,6 +10,9 @@ key derivation, which brings mbedTLS 3.6.4 privately. Depends on sibling
 `op_hashtable` (`OP_HASHTABLE_DIR`, default `../op_hashtable`, linked PRIVATE) for
 the JID-keyed policy cache. Depends on sibling `xmpp-platform`
 (`XMPP_PLATFORM_DIR`, default `../xmpp-platform`, linked PRIVATE) for `xp_mutex`.
+Depends on sibling `regionq` (`XMPP_REGIONQ_DIR`, default `../regionq`, linked
+PRIVATE) as the ownership/arena foundation; the link smoke test is
+`xa_regionq_link` (`tests/test_xa_regionq_link.c`).
 Localpart-only and password inputs are caller-prepared (`xi_localpart_prepare`,
 `xi_opaque_prepare`); passwords are stored only as SCRAM verifiers. Exposes the
 read-only queries `xa_has_active_admin(xa_db *, int *has_admin, xa_error *)`
@@ -25,13 +28,13 @@ alongside `XmppConnection` as a subproject. Local-only repo, no remote.
   `win-debug`, all with `XA_WARNINGS_AS_ERRORS=ON`; mbedTLS comes from the shared
   dependency prefix (see the system-level AGENTS.md).
   From the repo: `cmake --preset <p>`, `cmake --build --preset <p>`,
-  `ctest --preset <p> --output-on-failure` (15 tests each; focused adds a regex,
+  `ctest --preset <p> --output-on-failure` (16 tests each; focused adds a regex,
   e.g. `-R '^xa_canonicalize$'`). Or run `../xmpp-build/scripts/run-tests.sh` /
   `run-tests.ps1`. The `linux-tsan` test preset sets
   `TSAN_OPTIONS=suppressions=${sourceDir}/scripts/tsan-suppressions.txt`.
 - **Tests:** `xa_catalogue xa_store_open xa_crypto xa_policy_eval xa_domains_settings
   xa_accounts xa_roles xa_sanctions xa_cache_freshness xa_invitations xa_auth_helpers
-  xa_canonicalize xa_audit xa_audit_sweep xa_internal`.
+  xa_canonicalize xa_audit xa_audit_sweep xa_internal xa_regionq_link`.
 - **Platform shim:** `xp_mutex` (`src/db_internal.h`, `src/sqlite/xa_sqlite.c`)
   comes from `xmpp_platform`; `src/sync.[ch]` keeps its sleep, refcount and thread
   helpers. `test_store_open` and `test_invitations` move their mutex gates/locals
