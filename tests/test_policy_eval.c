@@ -2,9 +2,22 @@
 #include <string.h>
 
 #include "fixture.h"
+#include "policy.h"
+#include "sync.h"
 #include "test_util.h"
 #include "xmpp_auth.h"
 #include "xmpp_auth_sqlite.h"
+
+#if defined(__SANITIZE_ADDRESS__)
+#define XA_TEST_ASAN 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define XA_TEST_ASAN 1
+#endif
+#endif
+#ifdef XA_TEST_ASAN
+#include <sanitizer/asan_interface.h>
+#endif
 
 /* Fixture SQL mutations bypass the API, so they bump policy_version the way
  * every contract mutation does; otherwise the per-handle cache serves the
@@ -736,6 +749,195 @@ static int case_scoped_grants(void) {
     return 0;
 }
 
+typedef struct {
+    xa_policy *policy;
+    int ok;
+} policy_thread_arg;
+
+static unsigned XA_THREAD_CALL policy_concurrent_worker(void *arg) {
+    policy_thread_arg *a = (policy_thread_arg *)arg;
+
+    a->ok = 0;
+    for (int i = 0; i < 2000; i++) {
+        xa__policy_retain(a->policy);
+        if (xa_policy_active(a->policy) != 1 ||
+            xa_policy_can(a->policy, "msg.send", NULL, 100) != 1 ||
+            xa_policy_limit(a->policy, "limit.msg_per_min", 100) != 10) {
+            xa_policy_free(a->policy);
+            return 0;
+        }
+        xa_policy_free(a->policy);
+    }
+    a->ok = 1;
+    /* Release this thread's initial reference; the last one frees the
+     * snapshot. */
+    xa_policy_free(a->policy);
+    return 0;
+}
+
+/* Snapshot references map to rq_shared refs: cache + caller, cache hits
+ * retain, and eviction drops only the cache reference. */
+static int case_shared_refs_and_eviction(void) {
+    char path[512];
+    xa_db *db = NULL;
+    xa_policy *p1 = NULL;
+    xa_policy *p2 = NULL;
+    xa_policy *p3 = NULL;
+    xa_error err;
+
+    T_ASSERT(fresh_db("policy_eval_refs", path, sizeof path, &db) == XA_OK);
+    xa_fx_exec(path,
+        ROOM_BASE
+        "INSERT INTO role_grants(role_id,grant_name,scope_role_id,value) "
+        "VALUES(2,'limit.msg_per_min',0,10);");
+
+    T_ASSERT(xa_policy_open(db, "dana@d.example", &p1, &err) == XA_OK);
+    T_ASSERT(xa__policy_test_shared_refs(p1) == 2);
+    T_ASSERT(xa_policy_open(db, "dana@d.example", &p2, &err) == XA_OK);
+    T_ASSERT(p2 == p1);
+    T_ASSERT(xa__policy_test_shared_refs(p1) == 3);
+    xa_policy_free(p2);
+    p2 = NULL;
+    T_ASSERT(xa__policy_test_shared_refs(p1) == 2);
+
+    /* Version bump evicts the cache entry before compiling the new policy;
+     * only the cache's reference is dropped from p1. */
+    xa_fx_exec(path,
+        "UPDATE policy_version SET version = version + 1 WHERE id = 1;");
+    T_ASSERT(xa_policy_open(db, "dana@d.example", &p3, &err) == XA_OK);
+    T_ASSERT(p3 != NULL && p3 != p1);
+    T_ASSERT(xa__policy_test_shared_refs(p1) == 1);
+    T_ASSERT(xa__policy_test_shared_refs(p3) == 2);
+    T_ASSERT(xa_policy_can(p1, "msg.send", NULL, 100) == 1);
+    T_ASSERT(xa_policy_limit(p1, "limit.msg_per_min", 100) == 10);
+    xa_policy_free(p1);
+    p1 = NULL;
+    xa_policy_free(p3);
+    p3 = NULL;
+    xa_close(db);
+    return 0;
+}
+
+/* The last release destroys the shared arena; under ASan the handle address
+ * must be poisoned so a second (double) release is diagnosed as
+ * use-after-poison. */
+static int case_double_release_under_asan(void) {
+    char path[512];
+    xa_db *db = NULL;
+    xa_policy *p = NULL;
+    xa_error err;
+
+    T_ASSERT(fresh_db("policy_eval_release", path, sizeof path, &db) == XA_OK);
+    xa_fx_exec(path,
+        ROOM_BASE
+        "INSERT INTO role_grants(role_id,grant_name,scope_role_id,value) "
+        "VALUES(2,'limit.msg_per_min',0,10);");
+    T_ASSERT(xa_policy_open(db, "dana@d.example", &p, &err) == XA_OK);
+    xa_close(db);
+    db = NULL;
+
+    /* Closing the database dropped the cache reference; one caller ref
+     * remains and the snapshot is still readable. */
+    T_ASSERT(xa__policy_test_shared_refs(p) == 1);
+    T_ASSERT(xa_policy_active(p) == 1);
+    T_ASSERT(xa_policy_can(p, "msg.send", NULL, 100) == 1);
+    T_ASSERT(xa_policy_limit(p, "limit.msg_per_min", 100) == 10);
+    xa_policy_free(p);
+#ifdef XA_TEST_ASAN
+    T_ASSERT(__asan_address_is_poisoned((const void *)p));
+#endif
+    xa_policy_free(NULL);
+    return 0;
+}
+
+static int case_concurrent_retain_release(void) {
+    enum { THREADS = 4 };
+    char path[512];
+    xa_db *db = NULL;
+    xa_policy *p = NULL;
+    xa_error err;
+    policy_thread_arg args[THREADS];
+    xa_thread threads[THREADS];
+
+    T_ASSERT(fresh_db("policy_eval_threads", path, sizeof path, &db) == XA_OK);
+    xa_fx_exec(path,
+        ROOM_BASE
+        "INSERT INTO role_grants(role_id,grant_name,scope_role_id,value) "
+        "VALUES(2,'limit.msg_per_min',0,10);");
+    T_ASSERT(xa_policy_open(db, "dana@d.example", &p, &err) == XA_OK);
+
+    /* Give each thread its own reference, then drop the cache and main
+     * references so the threads' final releases can race to zero. */
+    for (int i = 0; i < THREADS; i++) xa__policy_retain(p);
+    xa_close(db);
+    db = NULL;
+    xa_policy_free(p);
+
+    for (int i = 0; i < THREADS; i++) {
+        args[i].policy = p;
+        args[i].ok = 0;
+        T_ASSERT(xa_thread_start(&threads[i], policy_concurrent_worker,
+                                 &args[i]) == 0);
+    }
+    for (int i = 0; i < THREADS; i++) {
+        xa_thread_join(&threads[i]);
+        T_ASSERT(args[i].ok == 1);
+    }
+    return 0;
+}
+
+/* Every allocation point in compile can fail with XA_NO_MEMORY without
+ * leaking the partial arena or temporary store rows; the next open
+ * succeeds. */
+static int case_failed_compile_no_leak(void) {
+    char path[512];
+    xa_db *db = NULL;
+    xa_policy *p = NULL;
+    xa_policy *cached = NULL;
+    xa_error err;
+    xa_status st = XA_UNAVAILABLE;
+    int failures = 0;
+
+    T_ASSERT(fresh_db("policy_eval_compile_fail", path, sizeof path, &db) ==
+             XA_OK);
+    xa_fx_exec(path,
+        ROOM_BASE
+        "INSERT INTO role_grants(role_id,grant_name,scope_role_id,value) "
+        "VALUES(2,'limit.msg_per_min',0,10);"
+        "INSERT INTO sanctions(id,account_id,issued_by,reason,created_at,expires_at) "
+        "VALUES(1,1,'admin','test',1,100000);"
+        "INSERT INTO overlays(id,account_id,sanction_id,room_allowlist_active) "
+        "VALUES(1,1,1,1);"
+        "INSERT INTO overlay_entries(overlay_id,kind,grant_name,value,room_jid) VALUES"
+        "(1,'deny','msg.send',0,''),"
+        "(1,'limit','limit.msg_per_min',5,''),"
+        "(1,'room','',0,'lobby@d.example');");
+
+    for (unsigned n = 0; n < 128; n++) {
+        xa__policy_test_fail_alloc_after(n);
+        xa_error_clear(&err);
+        st = xa_policy_open(db, "dana@d.example", &p, &err);
+        if (st == XA_OK) break;
+        T_ASSERT(st == XA_NO_MEMORY);
+        T_ASSERT(p == NULL);
+        T_ASSERT(err.code == XA_NO_MEMORY);
+        failures++;
+    }
+    xa__policy_test_fail_alloc_after(~0u);
+    T_ASSERT(st == XA_OK);
+    T_ASSERT(failures >= 5);
+    T_ASSERT(p != NULL);
+    T_ASSERT(xa_policy_can(p, "msg.send", NULL, 100) == 0);
+    T_ASSERT(xa_policy_can(p, "room.join", "lobby@d.example", 100) == 1);
+    T_ASSERT(xa_policy_limit(p, "limit.msg_per_min", 100) == 5);
+    T_ASSERT(xa_policy_open(db, "dana@d.example", &cached, &err) == XA_OK);
+    T_ASSERT(cached == p);
+    xa_policy_free(cached);
+    xa_policy_free(p);
+    xa_close(db);
+    return 0;
+}
+
 int main(void) {
     T_ASSERT(case_unknown_and_no_roles() == 0);
     T_ASSERT(case_union() == 0);
@@ -753,5 +955,9 @@ int main(void) {
     T_ASSERT(case_admin_ignores_sanction() == 0);
     T_ASSERT(case_invalid_ceiling_setting() == 0);
     T_ASSERT(case_scoped_grants() == 0);
+    T_ASSERT(case_shared_refs_and_eviction() == 0);
+    T_ASSERT(case_double_release_under_asan() == 0);
+    T_ASSERT(case_concurrent_retain_release() == 0);
+    T_ASSERT(case_failed_compile_no_leak() == 0);
     return 0;
 }

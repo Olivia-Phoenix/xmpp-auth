@@ -532,6 +532,47 @@ static int case_missing_and_eviction(void) {
     return 0;
 }
 
+/* 11. Retained caller references survive cache eviction and releasing one
+ * reference leaves the others readable. */
+static int case_retain_after_eviction(void) {
+    char path[512];
+    xa_db *a = NULL;
+    xa_db *b = NULL;
+    xa_error err;
+    xa_policy *p1 = NULL;
+    xa_policy *p2 = NULL;
+    xa_policy *p_new = NULL;
+
+    T_ASSERT(setup_pair("cache_freshness_retain_evict", path, sizeof path, &a,
+                        &b) == 0);
+
+    T_ASSERT(xa_policy_open(a, "dana@d.example", &p1, &err) == XA_OK);
+    T_ASSERT(xa_policy_open(a, "dana@d.example", &p2, &err) == XA_OK);
+    T_ASSERT(p1 != NULL && p1 == p2);
+    T_ASSERT(xa_policy_can(p1, "msg.send", NULL, 100) == 1);
+    T_ASSERT(xa_policy_limit(p1, "limit.msg_per_min", 100) == 10);
+
+    /* Evict the cached snapshot through a version bump. */
+    T_ASSERT(xa_role_set_grants(b, "admin@d.example", "guest", GUEST_NO_MSG,
+                                COUNT_OF(GUEST_NO_MSG), 200, &err) == XA_OK);
+    T_ASSERT(xa_policy_open(a, "dana@d.example", &p_new, &err) == XA_OK);
+    T_ASSERT(p_new != NULL && p_new != p1);
+    T_ASSERT(xa_policy_can(p_new, "msg.send", NULL, 210) == 0);
+
+    /* Both caller references still see the old snapshot. */
+    xa_policy_free(p1);
+    p1 = NULL;
+    T_ASSERT(xa_policy_active(p2) == 1);
+    T_ASSERT(xa_policy_can(p2, "msg.send", NULL, 220) == 1);
+    T_ASSERT(xa_policy_limit(p2, "limit.msg_per_min", 220) == 10);
+    xa_policy_free(p2);
+    xa_policy_free(p_new);
+
+    xa_close(a);
+    xa_close(b);
+    return 0;
+}
+
 int main(void) {
     T_ASSERT(case_cache_shares_snapshot() == 0);
     T_ASSERT(case_cross_handle_sanction() == 0);
@@ -544,5 +585,6 @@ int main(void) {
     T_ASSERT(case_close_with_outstanding_snapshot() == 0);
     T_ASSERT(case_rehash_growth() == 0);
     T_ASSERT(case_missing_and_eviction() == 0);
+    T_ASSERT(case_retain_after_eviction() == 0);
     return 0;
 }

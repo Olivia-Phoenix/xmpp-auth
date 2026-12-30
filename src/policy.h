@@ -18,4 +18,10 @@ int xa__policy_grants_subset(const xa_policy *target, const xa_policy *actor,
 int xa__policy_has_scoped(const xa_policy *policy, const char *grant,
                           const char *role_name, int64_t now_ms);
 
+#ifdef XA_TESTING
+/* Test-only seams; compiled only in test builds. */
+void xa__policy_test_fail_alloc_after(unsigned n);
+int xa__policy_test_shared_refs(const xa_policy *policy);
+#endif
+
 #endif

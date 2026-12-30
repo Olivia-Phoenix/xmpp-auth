@@ -110,6 +110,9 @@ xa_enable_warnings(xmpp_auth)
 
 if(XA_BUILD_TESTS)
     enable_testing()
+    # Test-only seams (allocation-failure injection and shared refcount probe)
+    # are compiled into the library only for test builds.
+    target_compile_definitions(xmpp_auth PRIVATE XA_TESTING)
 
     add_executable(test_catalogue tests/test_catalogue.c)
     target_link_libraries(test_catalogue PRIVATE xmpp_auth)
@@ -139,6 +142,7 @@ if(XA_BUILD_TESTS)
     target_include_directories(test_policy_eval PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/tests
         ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_compile_definitions(test_policy_eval PRIVATE XA_TESTING)
     if(NOT WIN32)
         target_link_libraries(test_policy_eval PRIVATE Threads::Threads)
     endif()

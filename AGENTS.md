@@ -11,8 +11,9 @@ key derivation, which brings mbedTLS 3.6.4 privately. Depends on sibling
 the JID-keyed policy cache. Depends on sibling `xmpp-platform`
 (`XMPP_PLATFORM_DIR`, default `../xmpp-platform`, linked PRIVATE) for `xp_mutex`.
 Depends on sibling `regionq` (`XMPP_REGIONQ_DIR`, default `../regionq`, linked
-PRIVATE) as the ownership/arena foundation; the link smoke test is
-`xa_regionq_link` (`tests/test_xa_regionq_link.c`).
+PRIVATE) as the ownership/arena foundation; compiled `xa_policy` snapshots are
+one frozen `rq_shared` arena behind the opaque handle, and the link smoke test
+is `xa_regionq_link` (`tests/test_xa_regionq_link.c`).
 Localpart-only and password inputs are caller-prepared (`xi_localpart_prepare`,
 `xi_opaque_prepare`); passwords are stored only as SCRAM verifiers. Exposes the
 read-only queries `xa_has_active_admin(xa_db *, int *has_admin, xa_error *)`
