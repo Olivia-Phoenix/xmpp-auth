@@ -178,6 +178,7 @@ int xa__policy_grants_subset(const xa_policy *target, const xa_policy *actor,
     if (target == NULL || actor == NULL) return 0;
     for (size_t i = 0; i < target->grant_count; i++) {
         const xa__store_grant_row *t = &target->grants[i];
+        const xa_grant_info *info = xa__grant_lookup(t->grant);
         int covered = 0;
         for (size_t j = 0; j < actor->grant_count; j++) {
             const xa__store_grant_row *a = &actor->grants[j];
@@ -192,6 +193,11 @@ int xa__policy_grants_subset(const xa_policy *target, const xa_policy *actor,
                 }
             }
             if (denied) continue;
+            if (info != NULL && info->kind == XA_GRANT_LIMIT) {
+                int64_t target_value = t->has_value ? t->value : 0;
+                int64_t actor_value = a->has_value ? a->value : 0;
+                if (actor_value < target_value) continue;
+            }
             if (a->scope_role == NULL) {
                 covered = 1;
                 break;

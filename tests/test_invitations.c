@@ -1789,6 +1789,111 @@ static int case_zero_timestamp(void) {
     return 0;
 }
 
+/* The target privilege ceiling compares limit values, not just grant names:
+ * an actor may only target an account whose effective limit is no higher
+ * than the actor's. A missing value counts as 0; unlimited is the maximum. */
+static int case_limit_ceiling(void) {
+    static const xa_grant_row low_grants[] = {
+        { "account.manage", NULL, 0, 0 },
+        { "limit.msg_per_min", NULL, 1, 1 }
+    };
+    static const xa_grant_row high_grants[] = {
+        { "account.manage", NULL, 0, 0 },
+        { "limit.msg_per_min", NULL, 1, 100 }
+    };
+    static const xa_grant_row unlimited_grants[] = {
+        { "account.manage", NULL, 0, 0 },
+        { "limit.msg_per_min", NULL, 1, XA_LIMIT_UNLIMITED }
+    };
+    static const xa_grant_row manage_only_grants[] = {
+        { "account.manage", NULL, 0, 0 }
+    };
+    char path[512];
+    xa_db *db = NULL;
+    xa_error err;
+
+    T_ASSERT(setup_base("invitations_limit_ceiling", path, sizeof path, &db) == 0);
+    T_ASSERT(add_role(db, "lowlimit", low_grants, COUNT_OF(low_grants)) == 0);
+    T_ASSERT(add_role(db, "highlimit", high_grants, COUNT_OF(high_grants)) == 0);
+    T_ASSERT(add_role(db, "unlimited", unlimited_grants,
+                      COUNT_OF(unlimited_grants)) == 0);
+    T_ASSERT(add_role(db, "nakedlimit", manage_only_grants,
+                      COUNT_OF(manage_only_grants)) == 0);
+    /* A limit row with no stored value behaves as 0. */
+    xa_fx_exec(path,
+        "INSERT INTO role_grants(role_id,grant_name,scope_role_id,value) "
+        "SELECT id,'limit.msg_per_min',0,NULL FROM roles "
+        "WHERE name='nakedlimit';"
+        "UPDATE policy_version SET version = version + 1 WHERE id = 1;");
+    T_ASSERT(add_account_jid(db, "actor_low@d.example", "lowlimit", "pw", 2000) ==
+             0);
+    T_ASSERT(add_account_jid(db, "actor_high@d.example", "highlimit", "pw",
+                             2000) == 0);
+    T_ASSERT(add_account_jid(db, "actor_unlim@d.example", "unlimited", "pw",
+                             2000) == 0);
+    T_ASSERT(add_account_jid(db, "actor_naked@d.example", "nakedlimit", "pw",
+                             2000) == 0);
+    T_ASSERT(add_account_jid(db, "target_low@d.example", "lowlimit", "pw",
+                             2000) == 0);
+    T_ASSERT(add_account_jid(db, "target_high@d.example", "highlimit", "pw",
+                             2000) == 0);
+    T_ASSERT(add_account_jid(db, "target_unlim@d.example", "unlimited", "pw",
+                             2000) == 0);
+    T_ASSERT(add_account_jid(db, "target_naked@d.example", "nakedlimit", "pw",
+                             2000) == 0);
+
+    /* Actor limit 1 cannot target limit 100. */
+    xa_error_clear(&err);
+    T_ASSERT(xa_account_set_password(db, "actor_low@d.example",
+                                     "target_high@d.example", "newpw", 2100,
+                                     &err) == XA_PERMISSION);
+    T_ASSERT(expect_status(XA_PERMISSION, XA_PERMISSION, &err) == 0);
+
+    /* Equal and lower target limits are covered. */
+    xa_error_clear(&err);
+    T_ASSERT(xa_account_set_password(db, "actor_high@d.example",
+                                     "target_low@d.example", "newpw", 2110,
+                                     &err) == XA_OK);
+    xa_error_clear(&err);
+    T_ASSERT(xa_account_set_password(db, "actor_low@d.example",
+                                     "target_low@d.example", "newpw", 2120,
+                                     &err) == XA_OK);
+
+    /* Unlimited target is only covered by an unlimited actor. */
+    xa_error_clear(&err);
+    T_ASSERT(xa_account_set_password(db, "actor_high@d.example",
+                                     "target_unlim@d.example", "newpw", 2130,
+                                     &err) == XA_PERMISSION);
+    T_ASSERT(expect_status(XA_PERMISSION, XA_PERMISSION, &err) == 0);
+    xa_error_clear(&err);
+    T_ASSERT(xa_account_set_password(db, "actor_unlim@d.example",
+                                     "target_unlim@d.example", "newpw", 2140,
+                                     &err) == XA_OK);
+    xa_error_clear(&err);
+    T_ASSERT(xa_account_set_password(db, "actor_unlim@d.example",
+                                     "target_high@d.example", "newpw", 2150,
+                                     &err) == XA_OK);
+
+    /* Missing value is 0: an actor with 0 cannot cover a target with 1,
+     * but a target with no value is covered by a 0 actor. */
+    xa_error_clear(&err);
+    T_ASSERT(xa_account_set_password(db, "actor_naked@d.example",
+                                     "target_low@d.example", "newpw", 2160,
+                                     &err) == XA_PERMISSION);
+    T_ASSERT(expect_status(XA_PERMISSION, XA_PERMISSION, &err) == 0);
+    xa_error_clear(&err);
+    T_ASSERT(xa_account_set_password(db, "actor_naked@d.example",
+                                     "target_naked@d.example", "newpw", 2170,
+                                     &err) == XA_OK);
+    xa_error_clear(&err);
+    T_ASSERT(xa_account_set_password(db, "actor_low@d.example",
+                                     "target_naked@d.example", "newpw", 2180,
+                                     &err) == XA_OK);
+
+    xa_close(db);
+    return 0;
+}
+
 /* Pending activation tokens are revoked when credentials or state change. */
 static int case_activation_revoked_by_lifecycle(void) {
     static const xa_grant_row selfpw_grants[] = {
@@ -1895,6 +2000,7 @@ int main(void) {
     T_ASSERT(case_domain_removal() == 0);
     T_ASSERT(case_role_deletion() == 0);
     T_ASSERT(case_zero_timestamp() == 0);
+    T_ASSERT(case_limit_ceiling() == 0);
     T_ASSERT(case_activation_revoked_by_lifecycle() == 0);
     T_ASSERT(case_token_buffers_cleared() == 0);
     return 0;
